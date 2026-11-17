@@ -11,7 +11,9 @@ class ObatRitelService
 {
     public function buatDraft(array $data, int $apotekerId): TransaksiRitel
     {
-        return TransaksiRitel::create([
+        // Transaksi supaya lockForUpdate di generateNomor() bertahan sampai
+        // row baru ter-insert (cegah nomor_ritel kembar).
+        return DB::transaction(fn () => TransaksiRitel::create([
             'nomor_ritel'  => TransaksiRitel::generateNomor(),
             'nama_pembeli' => $data['nama_pembeli'],
             'nomor_hp'     => $data['nomor_hp'] ?? null,
@@ -20,7 +22,7 @@ class ObatRitelService
             'apoteker_id'  => $apotekerId,
             'status'       => 'draft',
             'total_harga'  => 0,
-        ]);
+        ]));
     }
 
     public function updateItem(TransaksiRitel $tr, array $items): TransaksiRitel

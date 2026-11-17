@@ -48,8 +48,13 @@ class RitelTable extends Component
             ->paginate(20);
     }
 
+    // Halaman ini sekarang juga dibuka utk kasir (pembayaran.create, lihat
+    // routes/web.php) -- aksi milik apoteker di bawah wajib digerbang sendiri,
+    // kalau tidak kasir ikut bisa membatalkan draft / memotong stok.
     public function batalkan(int $id, ObatRitelService $service): void
     {
+        $this->authorize('obat.create');
+
         try {
             $tr = TransaksiRitel::findOrFail($id);
             $service->batalkan($tr);
@@ -61,6 +66,8 @@ class RitelTable extends Component
 
     public function serahkanObat(int $id, ObatRitelService $service): void
     {
+        $this->authorize('obat.edit');
+
         try {
             $tr = TransaksiRitel::findOrFail($id);
             $service->serahkanObat($tr, auth()->id());

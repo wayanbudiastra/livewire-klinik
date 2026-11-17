@@ -91,18 +91,28 @@
                         </td>
                         <td>
                             <div class="flex items-center justify-center gap-1">
+                                @php
+                                    $bisaKelolaDraft = auth()->user()?->can('obat.create');
+                                    $bisaSerahkan    = auth()->user()?->can('obat.edit');
+                                @endphp
                                 @if($tr->status === 'draft')
+                                @if($bisaKelolaDraft)
                                 <a href="{{ route('farmasi.ritel.edit', $tr->id) }}"
                                    class="btn-xs btn-secondary">Edit</a>
                                 <x-confirm-button action="batalkan({{ $tr->id }})" title="Batalkan Transaksi Ini?"
                                     icon="warning" type="danger" confirm="Ya, Batalkan"
                                     wire:loading.attr="disabled" class="btn-xs btn-danger">Batalkan</x-confirm-button>
+                                @else
+                                <a href="{{ route('farmasi.ritel.show', $tr->id) }}" class="btn-xs btn-secondary">Lihat</a>
+                                @endif
 
                                 @elseif($tr->status === 'menunggu_kasir')
-                                <a href="{{ route('farmasi.ritel.show', $tr->id) }}" class="btn-xs btn-secondary">Lihat</a>
+                                <a href="{{ route('farmasi.ritel.show', $tr->id) }}" class="btn-xs btn-secondary">{{ auth()->user()?->can('pembayaran.create') ? 'Bayar' : 'Lihat' }}</a>
+                                @if($bisaKelolaDraft)
                                 <x-confirm-button action="batalkan({{ $tr->id }})" title="Batalkan Transaksi Ini?"
                                     icon="warning" type="danger" confirm="Ya, Batalkan"
                                     wire:loading.attr="disabled" class="btn-xs btn-danger">Batalkan</x-confirm-button>
+                                @endif
 
                                 @elseif($tr->status === 'dibayar')
                                 <a href="{{ route('farmasi.ritel.show', $tr->id) }}" class="btn-xs btn-secondary">Lihat</a>
@@ -111,12 +121,14 @@
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
                                     </svg>
                                 </a>
+                                @if($bisaSerahkan)
                                 <x-confirm-button action="serahkanObat({{ $tr->id }})" title="Serahkan Obat?"
                                     text="Stok akan terpotong. Tindakan ini tidak bisa dibatalkan."
                                     icon="warning" type="danger" confirm="Ya, Serahkan"
                                     wire:loading.attr="disabled" class="btn-xs btn-primary">
                                     Serahkan Obat
                                 </x-confirm-button>
+                                @endif
 
                                 @else
                                 <a href="{{ route('farmasi.ritel.show', $tr->id) }}" class="btn-xs btn-secondary">Lihat</a>

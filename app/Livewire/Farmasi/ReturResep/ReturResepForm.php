@@ -59,15 +59,25 @@ class ReturResepForm extends Component
         $this->search          = '';
         $this->resepTersedia   = [];
 
+        // Harga TAMPILAN saja -- server menghitung ulang harga sendiri di
+        // ReturResepService::normalisasiItems() dari sumber yang sama
+        // (invoice_item), jadi nilai di sini tidak pernah dipercaya. Diambil
+        // dari invoice agar total di layar = nominal yang benar-benar
+        // dikembalikan (pasien BPJS/WNA ditagih beda dari harga_jual).
+        $hargaInvoice = \App\Models\InvoiceItem::where('billing_id', $resep->kunjungan->invoice->id)
+            ->whereIn('jenis', ['obat', 'racikan'])
+            ->get(['jenis', 'ref_id', 'harga_satuan'])
+            ->mapWithKeys(fn ($ii) => [$ii->jenis . ':' . $ii->ref_id => (float) $ii->harga_satuan]);
+
         $this->itemRows = $resep->itemResep
-            ->map(function ($i) use ($service) {
+            ->map(function ($i) use ($service, $hargaInvoice) {
                 $sisa = $service->hitungSisaBisaDiretur($i);
                 return [
                     'item_resep_id' => $i->id,
                     'barang_id'     => $i->barang_id,
                     'nama_barang'   => $i->barang->nama,
                     'satuan'        => $i->barang->satuan,
-                    'harga_satuan'  => (string) $i->barang->harga_jual,
+                    'harga_satuan'  => (string) ($hargaInvoice['obat:' . $i->id] ?? $i->barang->harga_jual),
                     'sisa'          => $sisa,
                     'jumlah_retur'  => 0,
                 ];
@@ -77,8 +87,9 @@ class ReturResepForm extends Component
             ->toArray();
 
         $this->racikanRows = $resep->racikan
-            ->map(function ($r) use ($service) {
-                $totalBahan = $r->bahanRacikan->sum(fn ($b) => $b->barang->harga_jual * $b->jumlah);
+            ->map(function ($r) use ($service, $hargaInvoice) {
+                $totalBahan = $hargaInvoice['racikan:' . $r->id]
+                    ?? $r->bahanRacikan->sum(fn ($b) => $b->barang->harga_jual * $b->jumlah);
                 return [
                     'racikan_id'   => $r->id,
                     'barang_id'    => $r->bahanRacikan->first()?->barang_id,

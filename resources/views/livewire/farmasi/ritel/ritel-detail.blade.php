@@ -168,8 +168,10 @@
         </div>
     </div>
 
-    {{-- Form Pembayaran (kasir) --}}
-    @if($transaksi->status === 'menunggu_kasir')
+    {{-- Form Pembayaran (kasir) -- hanya pemegang pembayaran.create, sejalan
+         dgn authorize() di RitelDetail::prosesBayar(). Apoteker yang menyusun
+         transaksi tidak menerima uangnya sendiri. --}}
+    @if($transaksi->status === 'menunggu_kasir' && auth()->user()?->can('pembayaran.create'))
     <div class="card border-blue-200 dark:border-blue-800">
         <div class="card-header">
             <h3 class="text-sm font-semibold text-blue-700 dark:text-blue-400">Proses Pembayaran</h3>
@@ -218,7 +220,7 @@
         <a href="{{ route('farmasi.ritel.index') }}" class="btn-secondary">← Kembali</a>
 
         <div class="flex gap-2">
-            @if($transaksi->bisaDibatalkan())
+            @if($transaksi->bisaDibatalkan() && auth()->user()?->can('obat.create'))
             <x-confirm-button action="batalkan" title="Batalkan Transaksi Ini?"
                 icon="warning" type="danger" confirm="Ya, Batalkan"
                 wire:loading.attr="disabled" class="btn-danger">
@@ -238,7 +240,7 @@
             </a>
             @endif
 
-            @if($transaksi->status === 'dibayar')
+            @if($transaksi->status === 'dibayar' && auth()->user()?->can('obat.edit'))
             <x-confirm-button action="serahkanObat" title="Serahkan Obat & Potong Stok?"
                 text="Tindakan ini tidak dapat dibatalkan."
                 icon="warning" type="danger" confirm="Ya, Serahkan"
@@ -248,7 +250,7 @@
             </x-confirm-button>
             @endif
 
-            @if($transaksi->status === 'draft')
+            @if($transaksi->status === 'draft' && auth()->user()?->can('obat.create'))
             <a href="{{ route('farmasi.ritel.edit', $transaksi->id) }}" class="btn-primary">Edit Transaksi</a>
             @endif
         </div>

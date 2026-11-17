@@ -98,8 +98,14 @@ class TransaksiRitel extends Model
     public static function generateNomor(): string
     {
         $prefix = 'RIT-' . now()->format('Ymd') . '-';
+        // lockForUpdate: tanpa ini 2 transaksi ritel/susulan yang dibuat
+        // bersamaan membaca nomor terakhir yang sama lalu insert nomor kembar
+        // & ditolak unique index nomor_ritel (error 500). Lock baru efektif
+        // dari dalam transaksi -- lihat ObatRitelService::buatDraft() &
+        // SusulanService::buat().
         $last   = static::where('nomor_ritel', 'like', $prefix . '%')
                         ->orderByDesc('nomor_ritel')
+                        ->lockForUpdate()
                         ->value('nomor_ritel');
         $seq    = $last ? (int) substr($last, -4) + 1 : 1;
         return $prefix . str_pad($seq, 4, '0', STR_PAD_LEFT);

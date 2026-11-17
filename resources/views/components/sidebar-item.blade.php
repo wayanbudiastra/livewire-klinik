@@ -28,7 +28,8 @@
     }
 @endphp
 
-@if (!$permission || auth()->user()?->can($permission))
+{{-- permission boleh "a|b" (salah satu cukup) -- sama dgn sintaks middleware permission:a|b --}}
+@if (!$permission || auth()->user()?->canAny(explode('|', $permission)))
 <a
     href="{{ $url }}"
     @class([

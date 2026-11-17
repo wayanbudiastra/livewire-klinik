@@ -94,23 +94,9 @@ class ReturResepService
             }
         }
 
-        // Validasi sisa kuantitas per item sebelum eksekusi apa pun.
-        foreach ($items as $row) {
-            if (! empty($row['item_resep_id'])) {
-                $itemResep = ItemResep::findOrFail($row['item_resep_id']);
-                $sisa      = $this->hitungSisaBisaDiretur($itemResep);
-                if ($row['jumlah_retur'] > $sisa) {
-                    throw new \DomainException("Jumlah retur {$itemResep->barang->nama} melebihi sisa yang bisa diretur ({$sisa}).");
-                }
-            } elseif (! empty($row['racikan_id'])) {
-                $racikan = Racikan::findOrFail($row['racikan_id']);
-                if (! $this->racikanBisaDiretur($racikan)) {
-                    throw new \DomainException("Racikan {$racikan->nama_racikan} sudah pernah diretur sebelumnya.");
-                }
-            }
-        }
+        $normalized = $this->normalisasiItems($resep, $items);
 
-        return DB::transaction(function () use ($resep, $items, $invoice, $metode, $sesiKas, $data, $userId) {
+        return DB::transaction(function () use ($resep, $normalized, $invoice, $metode, $sesiKas, $data, $userId) {
             $retur = ReturResep::create([
                 'nomor_retur'          => ReturResep::generateNomorRetur(),
                 'resep_id'             => $resep->id,
@@ -126,7 +112,7 @@ class ReturResepService
 
             $totalNilai = 0;
 
-            foreach ($items as $row) {
+            foreach ($normalized as $row) {
                 $barang   = Barang::lockForUpdate()->findOrFail($row['barang_id']);
                 $jumlah   = (float) $row['jumlah_retur'];
                 $subtotal = $jumlah * (float) $row['harga_satuan'];
@@ -179,6 +165,118 @@ class ReturResepService
 
             return $retur->fresh(['items.barang']);
         });
+    }
+
+    /**
+     * Bangun ULANG tiap baris retur dari data server, JANGAN percaya kiriman klien.
+     *
+     * $itemRows/$racikanRows di ReturResepForm adalah properti publik Livewire
+     * tanpa #[Locked] -- jadi barang_id & harga_satuan yang dikirim ke sini bisa
+     * diubah dari browser. Karena harga_satuan itulah yang jadi nominal UANG yang
+     * dikembalikan ke pasien (lihat prosesPengembalianDana()), menerimanya apa
+     * adanya berarti refund bisa dibesarkan sesuka penyerang, dan barang_id yang
+     * ditukar bikin stok barang lain ikut bertambah.
+     *
+     * #[Locked] BUKAN solusi di sini: jumlah_retur memang harus bisa diisi user
+     * lewat wire:model. Yang dilakukan: hanya jumlah_retur (& pilihan racikan)
+     * yang diambil dari klien, sisanya diturunkan ulang dari relasi resep.
+     *
+     * Sekaligus menutup lubang di validasi lama: loop verifikasi sisa-qty cuma
+     * jalan kalau item_resep_id ATAU racikan_id terisi, sehingga baris dengan
+     * KEDUANYA null lolos tanpa dicek sama sekali.
+     *
+     * Harga diambil dari invoice_item kunjungan ini (harga yang BENAR-BENAR
+     * dibayar pasien, sudah lewat TarifResolver BPJS/WNA), bukan harga_jual
+     * master barang terkini -- master harga bisa sudah berubah sejak invoice
+     * terbit, dan yang direfund harus sebesar yang dibayar.
+     */
+    private function normalisasiItems(Resep $resep, array $items): array
+    {
+        $invoiceId = $resep->kunjungan->invoice->id;
+        $hasil     = [];
+
+        foreach ($items as $row) {
+            $itemResepId = ! empty($row['item_resep_id']) ? (int) $row['item_resep_id'] : null;
+            $racikanId   = ! empty($row['racikan_id']) ? (int) $row['racikan_id'] : null;
+
+            if ($itemResepId === null && $racikanId === null) {
+                throw new \DomainException('Baris retur tidak valid: tidak merujuk item resep maupun racikan.');
+            }
+            if ($itemResepId !== null && $racikanId !== null) {
+                throw new \DomainException('Baris retur tidak valid: merujuk item resep dan racikan sekaligus.');
+            }
+
+            if ($itemResepId !== null) {
+                // Item WAJIB milik resep yang sedang diretur -- cegah menyelipkan
+                // item_resep_id dari resep/pasien lain.
+                $itemResep = $resep->itemResep->firstWhere('id', $itemResepId);
+                if (! $itemResep) {
+                    throw new \DomainException('Item resep tidak ditemukan pada resep ini.');
+                }
+
+                $jumlah = (float) ($row['jumlah_retur'] ?? 0);
+                if ($jumlah <= 0) {
+                    throw new \DomainException("Jumlah retur {$itemResep->barang->nama} harus lebih dari 0.");
+                }
+
+                $sisa = $this->hitungSisaBisaDiretur($itemResep);
+                if ($jumlah > $sisa) {
+                    throw new \DomainException("Jumlah retur {$itemResep->barang->nama} melebihi sisa yang bisa diretur ({$sisa}).");
+                }
+
+                $hasil[] = [
+                    'item_resep_id' => $itemResep->id,
+                    'racikan_id'    => null,
+                    'barang_id'     => $itemResep->barang_id,
+                    'jumlah_retur'  => $jumlah,
+                    'harga_satuan'  => $this->hargaDariInvoice($invoiceId, 'obat', $itemResep->id)
+                        ?? (float) $itemResep->barang->harga_jual,
+                ];
+                continue;
+            }
+
+            $racikan = $resep->racikan->firstWhere('id', $racikanId);
+            if (! $racikan) {
+                throw new \DomainException('Racikan tidak ditemukan pada resep ini.');
+            }
+            if (! $this->racikanBisaDiretur($racikan)) {
+                throw new \DomainException("Racikan {$racikan->nama_racikan} sudah pernah diretur sebelumnya.");
+            }
+
+            // Racikan diretur sebagai satu kesatuan (PRD §9.6): qty selalu 1 dan
+            // stok yang dikembalikan diwakili bahan pertama, mengikuti perilaku
+            // yang sudah ada sebelumnya.
+            $bahanPertama = $racikan->bahanRacikan->first();
+            if (! $bahanPertama) {
+                throw new \DomainException("Racikan {$racikan->nama_racikan} tidak punya bahan -- tidak bisa diretur.");
+            }
+
+            $hasil[] = [
+                'item_resep_id' => null,
+                'racikan_id'    => $racikan->id,
+                'barang_id'     => $bahanPertama->barang_id,
+                'jumlah_retur'  => 1.0,
+                'harga_satuan'  => $this->hargaDariInvoice($invoiceId, 'racikan', $racikan->id)
+                    ?? (float) $racikan->bahanRacikan->sum(fn ($b) => (float) $b->barang->harga_jual * (float) $b->jumlah),
+            ];
+        }
+
+        if (empty($hasil)) {
+            throw new \DomainException('Pilih minimal satu item untuk diretur.');
+        }
+
+        return $hasil;
+    }
+
+    /** Harga satuan yang benar-benar ditagihkan ke pasien untuk baris invoice ini. */
+    private function hargaDariInvoice(int $invoiceId, string $jenis, int $refId): ?float
+    {
+        $harga = InvoiceItem::where('billing_id', $invoiceId)
+            ->where('jenis', $jenis)
+            ->where('ref_id', $refId)
+            ->value('harga_satuan');
+
+        return $harga !== null ? (float) $harga : null;
     }
 
     /** Kurangi/hapus invoice_item terkait sesuai jumlah yang diretur. */

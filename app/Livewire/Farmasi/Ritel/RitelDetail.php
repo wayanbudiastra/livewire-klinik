@@ -20,8 +20,11 @@ class RitelDetail extends Component
         $this->transaksi = $transaksi->load(['items.barang', 'apoteker', 'kasir', 'pasien']);
     }
 
+    // Aksi apoteker -- halaman ini juga dibuka utk kasir (lihat routes/web.php).
     public function batalkan(ObatRitelService $service): void
     {
+        $this->authorize('obat.create');
+
         try {
             $service->batalkan($this->transaksi);
             $this->transaksi->refresh();
@@ -31,8 +34,20 @@ class RitelDetail extends Component
         }
     }
 
+    /**
+     * Pembayaran ritel WAJIB lewat kasir -- dipisah dari peran yang menyusun
+     * transaksi (apoteker). Satu orang boleh memegang dua peran sekaligus
+     * lewat penunjukan khusus, tapi aksi menerima uang ini tetap harus lolos
+     * gate pembayaran.create, bukan menempel ke obat.view yang menggerbang
+     * halaman farmasi. Tanpa ini, apoteker yang menyusun transaksi juga yang
+     * menerima uangnya & menulis ke sesi kas (tidak ada segregation of duties,
+     * masalah sejenis yang sudah dibereskan utk route kasir -- lihat komentar
+     * audit di routes/web.php).
+     */
     public function prosesBayar(ObatRitelService $service): void
     {
+        $this->authorize('pembayaran.create');
+
         $this->validate([
             'metodeBayar'     => 'required|in:tunai,transfer,kartu,split',
             'totalBayarInput' => 'required|numeric|min:0',
@@ -58,6 +73,8 @@ class RitelDetail extends Component
 
     public function serahkanObat(ObatRitelService $service): void
     {
+        $this->authorize('obat.edit');
+
         try {
             $service->serahkanObat($this->transaksi, auth()->id());
             $this->transaksi->refresh();
