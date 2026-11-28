@@ -30,6 +30,11 @@ Racikan, pemilihan dokter selain dokter kunjungan, dan Order Susulan tetap menja
 - Dokter pemberi resep tetap mengikuti dokter kunjungan (keputusan fase 2).
 - Production: migration dijalankan lewat prosedur deploy (`update.sh`) setelah backup database.
 
+### Status implementasi fase 3 (menutup celah kriteria penerimaan)
+
+- Peringatan obat ganda (kriteria 18.6): jika obat yang sama tercatat sebagai item resep dan sebagai Obat Langsung pada kunjungan yang sama, halaman tagihan menampilkan banner peringatan di atas rincian tagihan. Peringatan tidak memblokir pembayaran; keputusan tetap di kasir.
+- Test hak akses (kriteria 18.1): user tanpa `resep.kasir.create` tidak bisa menyimpan resep, dan user tanpa `resep.kasir.confirm` tidak bisa memotong stok. Ditolak sebelum ada data tersimpan.
+
 ---
 
 ## 1. Ringkasan Eksekutif

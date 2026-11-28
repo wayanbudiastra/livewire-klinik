@@ -143,6 +143,14 @@
         </div>
         @endif
 
+        @if (count($this->obatGanda))
+        <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <strong>Obat tercatat dua kali.</strong>
+            {{ implode(', ', $this->obatGanda) }} ada di resep dan juga di Obat Langsung.
+            Periksa rincian tagihan sebelum pembayaran supaya pasien tidak tertagih ganda.
+        </div>
+        @endif
+
         @if ($this->invoice)
         {{-- Invoice items table --}}
         <div class="overflow-hidden rounded-xl border border-gray-200">

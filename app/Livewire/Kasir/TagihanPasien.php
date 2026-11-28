@@ -156,6 +156,17 @@ class TagihanPasien extends Component
         return $k->resep()->where('is_locked', false)->exists();
     }
 
+    /** Nama obat yang tercatat sebagai resep sekaligus Obat Langsung (peringatan tagihan ganda). */
+    #[Computed]
+    public function obatGanda(): array
+    {
+        if (! $this->kunjunganId) {
+            return [];
+        }
+
+        return app(ResepKasirService::class)->obatGanda($this->kunjunganId);
+    }
+
     /**
      * Tanda vital sudah difinalisasi perawat? Ini gate PEMBAYARAN sejak
      * 2026-11-09 (keputusan kebijakan klinik atas permintaan user): kasir
@@ -475,7 +486,7 @@ class TagihanPasien extends Component
         app(BhpKasirService::class)->hapus($item);
         $item->delete();
         $this->invoiceService->recalcTotal($billing);
-        unset($this->invoice, $this->komponenList);
+        unset($this->invoice, $this->komponenList, $this->obatGanda);
     }
 
     public function addManualItem(): void
@@ -882,7 +893,7 @@ class TagihanPasien extends Component
             $this->resepCart = [];
             $this->searchKomponen = '';
             $this->showKomponenForm = false;
-            unset($this->invoice, $this->komponenList, $this->resepObatList, $this->hasPendingResep);
+            unset($this->invoice, $this->komponenList, $this->resepObatList, $this->hasPendingResep, $this->obatGanda);
             $this->dispatch('notify', type: 'success', message: $message);
         } catch (\DomainException $e) {
             $this->dispatch('notify', type: 'error', message: $e->getMessage());
@@ -960,7 +971,7 @@ class TagihanPasien extends Component
         $this->editDiskon[$item->id] = (string) ($item->diskon_nilai ?? 0);
         $this->editDiskonTipe[$item->id] = (string) ($item->diskon_tipe ?? 'nominal');
         $this->editQty[$item->id] = (string) $item->qty;
-        unset($this->invoice, $this->komponenList);
+        unset($this->invoice, $this->komponenList, $this->obatGanda);
 
         $this->dispatch('notify', type: 'success', message: "{$item->nama_item} berhasil ditambahkan ke tagihan.");
     }

@@ -5,6 +5,7 @@ namespace App\Services\Farmasi;
 use App\Models\Barang;
 use App\Models\Invoice;
 use App\Models\ItemResep;
+use App\Models\PemakaianAlkes;
 use App\Models\Resep;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -103,5 +104,38 @@ class ResepKasirService
 
             return $resep->fresh(['itemResep.barang']);
         });
+    }
+
+    /**
+     * Nama obat yang tercatat dua kali pada kunjungan yang sama: sebagai item resep
+     * dan sebagai Obat Langsung kasir (pemakaian_alkes sumber 'kasir'). Hanya untuk
+     * peringatan, tidak memblokir, karena keputusan tetap di tangan kasir.
+     *
+     * @return array<int, string>
+     */
+    public function obatGanda(int $kunjunganId): array
+    {
+        $dariResep = ItemResep::whereHas('resep', fn ($q) => $q->where('kunjungan_id', $kunjunganId))
+            ->pluck('barang_id');
+
+        if ($dariResep->isEmpty()) {
+            return [];
+        }
+
+        $dariObatLangsung = PemakaianAlkes::where('kunjungan_id', $kunjunganId)
+            ->where('sumber', 'kasir')
+            ->pluck('barang_id');
+
+        $ganda = $dariResep->intersect($dariObatLangsung)->unique()->values();
+
+        if ($ganda->isEmpty()) {
+            return [];
+        }
+
+        return Barang::whereIn('id', $ganda)
+            ->where('jenis', 'obat')
+            ->orderBy('nama')
+            ->pluck('nama')
+            ->all();
     }
 }

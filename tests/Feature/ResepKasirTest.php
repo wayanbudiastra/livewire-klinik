@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\Farmasi\ResepKasirService;
 use App\Services\Farmasi\ResepKonfirmasiService;
 use App\Services\InvoiceService;
+use App\Services\Kasir\BhpKasirService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
@@ -223,6 +224,101 @@ class ResepKasirTest extends TestCase
         $this->assertSame($this->staff->id, $resep->input_oleh);
         $this->assertSame(20, (int) $this->obat->fresh()->stok);
         $this->assertSame(0, InvoiceItem::where('billing_id', $this->invoice->id)->where('jenis', 'obat')->count());
+    }
+
+    private function buatUserKasir(array $permissions): User
+    {
+        $user = User::create([
+            'nama' => 'Kasir Hak Akses '.uniqid(),
+            'email' => 'kasir-akses-'.uniqid().'@example.test',
+            'password' => Hash::make('password'),
+            'is_active' => true,
+        ]);
+        $user->givePermissionTo($permissions);
+
+        SesiKas::create([
+            'user_id' => $user->id,
+            'tanggal' => now()->toDateString(),
+            'dibuka_pada' => now(),
+            'saldo_awal' => 0,
+            'status' => 'buka',
+        ]);
+
+        return $user;
+    }
+
+    private function isiKeranjangResep(User $user)
+    {
+        $this->actingAs($user);
+
+        $component = Livewire::test(TagihanPasien::class);
+        $component->call('selectKunjungan', $this->kunjungan->id);
+        $component->call('switchKomponenTab', 'resep');
+        // Isi keranjang langsung: addResepObat sendiri juga digerbang permission.
+        $component->set('resepCart', [[
+            'barang_id' => $this->obat->id,
+            'nama' => $this->obat->nama,
+            'satuan' => $this->obat->satuan,
+            'stok' => 20,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1',
+        ]]);
+
+        return $component;
+    }
+
+    public function test_user_tanpa_permission_input_resep_tidak_bisa_menyimpan(): void
+    {
+        $user = $this->buatUserKasir(['billing.view', 'billing.create', 'billing.edit']);
+
+        $this->isiKeranjangResep($user)->call('simpanResepKasir');
+
+        $this->assertSame(0, Resep::where('kunjungan_id', $this->kunjungan->id)->count());
+        $this->assertSame(20, (int) $this->obat->fresh()->stok);
+    }
+
+    public function test_user_tanpa_permission_konfirmasi_tidak_bisa_memotong_stok(): void
+    {
+        $user = $this->buatUserKasir(['billing.view', 'billing.create', 'billing.edit', 'resep.kasir.create']);
+
+        $this->isiKeranjangResep($user)->call('simpanDanKonfirmasiResepKasir');
+
+        // Ditolak sebelum menyimpan: tidak ada resep, stok utuh, tidak ada obat di tagihan.
+        $this->assertSame(0, Resep::where('kunjungan_id', $this->kunjungan->id)->count());
+        $this->assertSame(20, (int) $this->obat->fresh()->stok);
+        $this->assertSame(0, InvoiceItem::where('billing_id', $this->invoice->id)->where('jenis', 'obat')->count());
+    }
+
+    public function test_peringatan_muncul_saat_obat_ada_di_resep_dan_obat_langsung(): void
+    {
+        app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1',
+        ]], $this->staff->id);
+
+        app(BhpKasirService::class)->tambah($this->invoice->fresh(), $this->obat->id, 1, $this->staff->id, BhpKasirService::JENIS_OBAT);
+
+        $this->assertSame([$this->obat->nama], app(ResepKasirService::class)->obatGanda($this->kunjungan->id));
+
+        Livewire::test(TagihanPasien::class)
+            ->call('selectKunjungan', $this->kunjungan->id)
+            ->assertSee('Obat tercatat dua kali');
+    }
+
+    public function test_peringatan_tidak_muncul_jika_obat_hanya_di_resep(): void
+    {
+        app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1',
+        ]], $this->staff->id);
+
+        $this->assertSame([], app(ResepKasirService::class)->obatGanda($this->kunjungan->id));
+
+        Livewire::test(TagihanPasien::class)
+            ->call('selectKunjungan', $this->kunjungan->id)
+            ->assertDontSee('Obat tercatat dua kali');
     }
 
     public function test_resep_kasir_tidak_dapat_ditambahkan_setelah_billing_lunas(): void
