@@ -120,6 +120,9 @@ class ResepKasirTest extends TestCase
         ]], $this->staff->id);
 
         $this->assertFalse($resep->is_locked);
+        $this->assertSame('kasir', $resep->sumber_input);
+        $this->assertSame($this->staff->id, $resep->input_oleh);
+        $this->assertNotNull($resep->input_at);
         $this->assertSame(20, (int) $this->obat->fresh()->stok);
         $this->assertDatabaseHas('item_resep', [
             'resep_id' => $resep->id,
@@ -161,6 +164,8 @@ class ResepKasirTest extends TestCase
         $resep = Resep::where('kunjungan_id', $this->kunjungan->id)->latest()->firstOrFail();
 
         $this->assertTrue($resep->is_locked);
+        $this->assertSame('kasir', $resep->sumber_input);
+        $this->assertSame($this->staff->id, $resep->input_oleh);
         $this->assertSame('siap', $resep->status);
         $this->assertSame(18, (int) $this->obat->fresh()->stok);
         $this->assertDatabaseHas('mutasi_stok', [
@@ -214,6 +219,8 @@ class ResepKasirTest extends TestCase
         }
 
         $this->assertFalse($resep->fresh()->is_locked);
+        $this->assertSame('kasir', $resep->sumber_input);
+        $this->assertSame($this->staff->id, $resep->input_oleh);
         $this->assertSame(20, (int) $this->obat->fresh()->stok);
         $this->assertSame(0, InvoiceItem::where('billing_id', $this->invoice->id)->where('jenis', 'obat')->count());
     }

@@ -46,6 +46,9 @@ class ResepKasirService
                     'kunjungan_id' => $kunjungan->id,
                     'dokter_id' => $kunjungan->dokter_id,
                     'status' => 'menunggu',
+                    'sumber_input' => 'kasir',
+                    'input_oleh' => $userId,
+                    'input_at' => now(),
                 ]);
             }
 

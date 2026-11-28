@@ -20,7 +20,15 @@ Fase 1 sudah diimplementasikan dengan cakupan:
 - permission `resep.kasir.create` dan `resep.kasir.confirm`;
 - test fitur fase 1 pada `tests/Feature/ResepKasirTest.php`.
 
-Racikan, pemilihan dokter selain dokter kunjungan, metadata kolom sumber input, dan Order Susulan tetap menjadi tahap lanjutan.
+Racikan, pemilihan dokter selain dokter kunjungan, dan Order Susulan tetap menjadi tahap lanjutan.
+
+### Status implementasi fase 2 (fondasi data dan audit)
+
+- Migration baru `2026_11_28_000001_add_input_audit_to_resep_table.php` menambah kolom `resep.sumber_input` (`pemeriksaan` | `kasir`, default `pemeriksaan` untuk data lama), `resep.input_oleh` (FK `users`, null on delete), `resep.input_at`, serta index `(sumber_input, input_at)`.
+- Resep dari menu kasir tersimpan dengan `sumber_input = kasir`; resep dari pemeriksaan dengan `sumber_input = pemeriksaan`. Keduanya mencatat `input_oleh` dan `input_at`.
+- Activity log konfirmasi mencatat `sumber_konfirmasi` (`farmasi` | `kasir`), `sumber_input`, dan `input_oleh`.
+- Dokter pemberi resep tetap mengikuti dokter kunjungan (keputusan fase 2).
+- Production: migration dijalankan lewat prosedur deploy (`update.sh`) setelah backup database.
 
 ---
 

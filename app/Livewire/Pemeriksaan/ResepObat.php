@@ -2,8 +2,9 @@
 
 namespace App\Livewire\Pemeriksaan;
 
-use App\Models\Barang;
 use App\Models\BahanRacikan;
+use App\Models\Barang;
+use App\Models\Invoice;
 use App\Models\ItemResep;
 use App\Models\Racikan;
 use App\Models\Resep;
@@ -12,7 +13,8 @@ use Livewire\Component;
 
 class ResepObat extends Component
 {
-    public int    $kunjunganId;
+    public int $kunjunganId;
+
     public string $activeTab = 'non_racikan';
 
     /**
@@ -29,24 +31,33 @@ class ResepObat extends Component
 
     // ── Non-racikan ─────────────────────────────────────────
     public string $searchObat = '';
-    public array  $cartObat   = [];
+
+    public array $cartObat = [];
     // item: {id, kode, nama, harga, satuan, jumlah, signa}
 
     // ── Racikan ─────────────────────────────────────────────
-    public string $searchBahan          = '';
-    public string $namaRacikan          = '';
-    public string $metodeRacikan        = 'puyer';
-    public int    $jumlahSediaanRacikan = 10;
-    public string $aturanPakaiRacikan   = '';
-    public string $catatanRacikan       = '';
-    public array  $cartBahan            = [];
+    public string $searchBahan = '';
+
+    public string $namaRacikan = '';
+
+    public string $metodeRacikan = 'puyer';
+
+    public int $jumlahSediaanRacikan = 10;
+
+    public string $aturanPakaiRacikan = '';
+
+    public string $catatanRacikan = '';
+
+    public array $cartBahan = [];
     // item: {id, kode, nama, jumlah, satuan}
 
     // ────────────────────────────────────────────────────────
     #[Computed]
     public function suggestionsObat()
     {
-        if (strlen($this->searchObat) < 2) return collect();
+        if (strlen($this->searchObat) < 2) {
+            return collect();
+        }
 
         return Barang::aktif()
             ->whereIn('jenis', ['obat', 'alkes'])
@@ -59,7 +70,9 @@ class ResepObat extends Component
     #[Computed]
     public function suggestionsBahan()
     {
-        if (strlen($this->searchBahan) < 2) return collect();
+        if (strlen($this->searchBahan) < 2) {
+            return collect();
+        }
 
         // Filter stok > 0 disamakan dgn suggestionsObat -- sebelumnya bahan
         // racikan yg stoknya habis tetap muncul di saran.
@@ -93,18 +106,19 @@ class ResepObat extends Component
             if ($item['id'] === $id) {
                 $this->searchObat = '';
                 $this->dispatch('notify', type: 'warning', message: "{$nama} sudah ada di keranjang.");
+
                 return;
             }
         }
 
         $this->cartObat[] = [
-            'id'     => $id,
-            'kode'   => $kode,
-            'nama'   => $nama,
-            'harga'  => $harga,
+            'id' => $id,
+            'kode' => $kode,
+            'nama' => $nama,
+            'harga' => $harga,
             'satuan' => $satuan,
             'jumlah' => 1,
-            'signa'  => '',
+            'signa' => '',
         ];
 
         $this->searchObat = '';
@@ -118,12 +132,15 @@ class ResepObat extends Component
 
     public function submitNonRacikan(): void
     {
-        if (\App\Models\Invoice::kunjunganSudahLunas($this->kunjunganId)) {
+        if (Invoice::kunjunganSudahLunas($this->kunjunganId)) {
             $this->dispatch('notify', type: 'error', message: 'Bill pasien sudah lunas: data yang memengaruhi tagihan tidak dapat diubah.');
+
             return;
         }
 
-        if (empty($this->cartObat)) return;
+        if (empty($this->cartObat)) {
+            return;
+        }
 
         foreach ($this->cartObat as $item) {
             $barang = Barang::find($item['id']);
@@ -133,6 +150,7 @@ class ResepObat extends Component
             if ($jumlah <= 0) {
                 $this->dispatch('notify', type: 'error',
                     message: "Jumlah {$item['nama']} harus > 0.");
+
                 return;
             }
 
@@ -140,6 +158,7 @@ class ResepObat extends Component
             if (! $barang || (float) $barang->stok < $jumlah) {
                 $this->dispatch('notify', type: 'error',
                     message: "Stok {$item['nama']} tidak mencukupi (tersisa {$barang?->stok}).");
+
                 return;
             }
         }
@@ -148,15 +167,15 @@ class ResepObat extends Component
 
         foreach ($this->cartObat as $item) {
             ItemResep::create([
-                'resep_id'    => $resep->id,
-                'barang_id'   => $item['id'],
-                'jumlah'      => $item['jumlah'],
-                'aturan_pakai'=> $item['signa'] ?: null,
+                'resep_id' => $resep->id,
+                'barang_id' => $item['id'],
+                'jumlah' => $item['jumlah'],
+                'aturan_pakai' => $item['signa'] ?: null,
             ]);
         }
 
         $count = count($this->cartObat);
-        $this->cartObat   = [];
+        $this->cartObat = [];
         $this->searchObat = '';
         unset($this->resep);
         $this->dispatch('notify', type: 'success', message: "{$count} obat berhasil ditambahkan ke resep.");
@@ -169,14 +188,15 @@ class ResepObat extends Component
             if ($b['id'] === $id) {
                 $this->searchBahan = '';
                 $this->dispatch('notify', type: 'warning', message: "{$nama} sudah ada di komposisi.");
+
                 return;
             }
         }
 
         $this->cartBahan[] = [
-            'id'     => $id,
-            'kode'   => $kode,
-            'nama'   => $nama,
+            'id' => $id,
+            'kode' => $kode,
+            'nama' => $nama,
             'jumlah' => 1,
             'satuan' => $satuan,
         ];
@@ -192,20 +212,22 @@ class ResepObat extends Component
 
     public function submitRacikan(): void
     {
-        if (\App\Models\Invoice::kunjunganSudahLunas($this->kunjunganId)) {
+        if (Invoice::kunjunganSudahLunas($this->kunjunganId)) {
             $this->dispatch('notify', type: 'error', message: 'Bill pasien sudah lunas: data yang memengaruhi tagihan tidak dapat diubah.');
+
             return;
         }
 
         $this->validate([
-            'namaRacikan'          => 'required|string|max:255',
-            'metodeRacikan'        => 'required|in:puyer,kapsul,salep,krim,sirup',
+            'namaRacikan' => 'required|string|max:255',
+            'metodeRacikan' => 'required|in:puyer,kapsul,salep,krim,sirup',
             'jumlahSediaanRacikan' => 'required|integer|min:1|max:9999',
-            'aturanPakaiRacikan'   => 'nullable|string|max:255',
+            'aturanPakaiRacikan' => 'nullable|string|max:255',
         ]);
 
         if (empty($this->cartBahan)) {
             $this->dispatch('notify', type: 'error', message: 'Tambahkan minimal 1 bahan racikan.');
+
             return;
         }
 
@@ -220,6 +242,7 @@ class ResepObat extends Component
             if ($jumlah <= 0) {
                 $this->dispatch('notify', type: 'error',
                     message: "Jumlah {$b['nama']} harus > 0.");
+
                 return;
             }
 
@@ -227,6 +250,7 @@ class ResepObat extends Component
             if (! $barang || (float) $barang->stok < $jumlah) {
                 $this->dispatch('notify', type: 'error',
                     message: "Stok {$b['nama']} tidak mencukupi (tersisa {$barang?->stok}).");
+
                 return;
             }
         }
@@ -234,20 +258,20 @@ class ResepObat extends Component
         $resep = $this->getOrCreateResep();
 
         $racikan = Racikan::create([
-            'resep_id'       => $resep->id,
-            'nama_racikan'   => $this->namaRacikan,
-            'metode'         => $this->metodeRacikan,
+            'resep_id' => $resep->id,
+            'nama_racikan' => $this->namaRacikan,
+            'metode' => $this->metodeRacikan,
             'jumlah_sediaan' => $this->jumlahSediaanRacikan,
-            'aturan_pakai'   => $this->aturanPakaiRacikan ?: null,
-            'catatan'        => $this->catatanRacikan ?: null,
+            'aturan_pakai' => $this->aturanPakaiRacikan ?: null,
+            'catatan' => $this->catatanRacikan ?: null,
         ]);
 
         foreach ($this->cartBahan as $b) {
             BahanRacikan::create([
                 'racikan_id' => $racikan->id,
-                'barang_id'  => $b['id'],
-                'jumlah'     => $b['jumlah'],
-                'satuan'     => $b['satuan'] ?: null,
+                'barang_id' => $b['id'],
+                'jumlah' => $b['jumlah'],
+                'satuan' => $b['satuan'] ?: null,
             ]);
         }
 
@@ -259,15 +283,19 @@ class ResepObat extends Component
     // ── Delete actions ───────────────────────────────────────
     public function batalkanItem(int $itemId): void
     {
-        if (\App\Models\Invoice::kunjunganSudahLunas($this->kunjunganId)) {
+        if (Invoice::kunjunganSudahLunas($this->kunjunganId)) {
             $this->dispatch('notify', type: 'error', message: 'Bill pasien sudah lunas: data yang memengaruhi tagihan tidak dapat diubah.');
+
             return;
         }
 
         $item = ItemResep::find($itemId);
-        if (! $item || $item->resep->kunjungan_id !== $this->kunjunganId) return;
+        if (! $item || $item->resep->kunjungan_id !== $this->kunjunganId) {
+            return;
+        }
         if ($item->resep->is_locked) {
             $this->dispatch('notify', type: 'error', message: 'Resep sudah dikunci oleh Apoteker.');
+
             return;
         }
 
@@ -278,15 +306,19 @@ class ResepObat extends Component
 
     public function batalkanRacikan(int $racikanId): void
     {
-        if (\App\Models\Invoice::kunjunganSudahLunas($this->kunjunganId)) {
+        if (Invoice::kunjunganSudahLunas($this->kunjunganId)) {
             $this->dispatch('notify', type: 'error', message: 'Bill pasien sudah lunas: data yang memengaruhi tagihan tidak dapat diubah.');
+
             return;
         }
 
         $racikan = Racikan::find($racikanId);
-        if (! $racikan || $racikan->resep->kunjungan_id !== $this->kunjunganId) return;
+        if (! $racikan || $racikan->resep->kunjungan_id !== $this->kunjunganId) {
+            return;
+        }
         if ($racikan->resep->is_locked) {
             $this->dispatch('notify', type: 'error', message: 'Resep sudah dikunci oleh Apoteker.');
+
             return;
         }
 
@@ -303,24 +335,29 @@ class ResepObat extends Component
             ->latest()
             ->first();
 
-        if ($existing) return $existing;
+        if ($existing) {
+            return $existing;
+        }
 
         return Resep::create([
             'kunjungan_id' => $this->kunjunganId,
-            'dokter_id'    => auth()->user()?->dokter?->id,
-            'status'       => 'menunggu',
+            'dokter_id' => auth()->user()?->dokter?->id,
+            'status' => 'menunggu',
+            'sumber_input' => 'pemeriksaan',
+            'input_oleh' => auth()->id(),
+            'input_at' => now(),
         ]);
     }
 
     private function resetRacikanForm(): void
     {
-        $this->namaRacikan          = '';
-        $this->metodeRacikan        = 'puyer';
+        $this->namaRacikan = '';
+        $this->metodeRacikan = 'puyer';
         $this->jumlahSediaanRacikan = 10;
-        $this->aturanPakaiRacikan   = '';
-        $this->catatanRacikan       = '';
-        $this->cartBahan            = [];
-        $this->searchBahan          = '';
+        $this->aturanPakaiRacikan = '';
+        $this->catatanRacikan = '';
+        $this->cartBahan = [];
+        $this->searchBahan = '';
     }
 
     public function render()

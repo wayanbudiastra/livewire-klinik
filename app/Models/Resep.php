@@ -11,6 +11,7 @@ class Resep extends Model
     protected $fillable = [
         'kunjungan_id', 'dokter_id',
         'status', 'catatan',
+        'sumber_input', 'input_oleh', 'input_at',
         'is_locked', 'locked_by', 'locked_at', 'catatan_farmasi',
     ];
 
@@ -19,6 +20,7 @@ class Resep extends Model
         return [
             'is_locked' => 'boolean',
             'locked_at' => 'datetime',
+            'input_at' => 'datetime',
         ];
     }
 
@@ -35,6 +37,11 @@ class Resep extends Model
     public function locker()
     {
         return $this->belongsTo(User::class, 'locked_by');
+    }
+
+    public function inputOleh()
+    {
+        return $this->belongsTo(User::class, 'input_oleh');
     }
 
     public function itemResep()

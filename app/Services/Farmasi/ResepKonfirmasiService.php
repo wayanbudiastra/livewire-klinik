@@ -117,7 +117,9 @@ class ResepKonfirmasiService
                 ->causedBy(User::findOrFail($userId))
                 ->withProperties([
                     'aksi' => 'konfirmasi_resep',
-                    'sumber' => $sumber,
+                    'sumber_konfirmasi' => $sumber,
+                    'sumber_input' => $resep->sumber_input,
+                    'input_oleh' => $resep->input_oleh,
                     'kunjungan_id' => $resep->kunjungan_id,
                 ])
                 ->log('Resep dikonfirmasi dan stok dipotong');
