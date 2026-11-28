@@ -2,16 +2,19 @@
 
 namespace App\Livewire\Kasir;
 
+use App\Models\Barang;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\ItemPenunjang;
 use App\Models\Kunjungan;
 use App\Models\MasterTindakan;
-use App\Models\PeralatanMedis;
 use App\Models\PembayaranSplit;
+use App\Models\PeralatanMedis;
 use App\Models\SesiKas;
 use App\Services\Akuntansi\BillingJurnalService;
 use App\Services\Akuntansi\SharingFeeService;
+use App\Services\Farmasi\ResepKasirService;
+use App\Services\Farmasi\ResepKonfirmasiService;
 use App\Services\Harga\TarifResolver;
 use App\Services\InvoiceService;
 use App\Services\Kasir\BhpKasirService;
@@ -25,43 +28,64 @@ class TagihanPasien extends Component
 {
     // Search
     public string $searchPasien = '';
-    public array  $searchResults = [];
+
+    public array $searchResults = [];
 
     // Selected kunjungan & invoice
     public ?int $kunjunganId = null;
-    public ?int $invoiceId   = null;
+
+    public ?int $invoiceId = null;
 
     // Invoice items (editable diskon dan qty)
     public array $editDiskon = [];      // [itemId => diskon_value]
+
     public array $editDiskonTipe = [];  // [itemId => 'nominal'|'persen']
+
     public array $editQty = [];         // [itemId => qty_value]
 
     // Add manual item form
-    public bool   $showManualForm = false;
-    public string $manualNama     = '';
-    public string $manualQty      = '1';
-    public string $manualHarga    = '';
-    public string $manualSatuan   = '';
+    public bool $showManualForm = false;
+
+    public string $manualNama = '';
+
+    public string $manualQty = '1';
+
+    public string $manualHarga = '';
+
+    public string $manualSatuan = '';
 
     // Add komponen form
-    public bool   $showKomponenForm = false;
-    public string $komponenTab      = 'prosedur';
-    public string $searchKomponen   = '';
+    public bool $showKomponenForm = false;
+
+    public string $komponenTab = 'prosedur';
+
+    public string $searchKomponen = '';
+
+    // Input resep non-racikan dari kasir
+    public array $resepCart = [];
 
     // Global discount
     public string $diskonGlobalNominal = '';
+
     public string $diskonGlobalTipe = 'nominal';  // 'nominal' | 'persen'
 
     // Payment
     public string $metodePembayaran = 'tunai';
-    public string $jumlahTunai      = '';
-    public string $bankNama         = '';
-    public string $nomorReferensi   = '';
-    public string $tipeKartu        = 'debit';
-    public string $namaAsuransi     = '';
-    public string $catatanBayar     = '';
+
+    public string $jumlahTunai = '';
+
+    public string $bankNama = '';
+
+    public string $nomorReferensi = '';
+
+    public string $tipeKartu = 'debit';
+
+    public string $namaAsuransi = '';
+
+    public string $catatanBayar = '';
 
     protected InvoiceService $invoiceService;
+
     protected SesiKasService $sesiKasService;
 
     public function boot(InvoiceService $invoiceService, SesiKasService $sesiKasService): void
@@ -89,32 +113,46 @@ class TagihanPasien extends Component
     #[Computed]
     public function kunjungan(): ?Kunjungan
     {
-        if (! $this->kunjunganId) return null;
+        if (! $this->kunjunganId) {
+            return null;
+        }
+
         return Kunjungan::with('pasien', 'dokter', 'poli', 'asesmenPerawat')->find($this->kunjunganId);
     }
 
     #[Computed]
     public function invoice(): ?Invoice
     {
-        if (! $this->invoiceId) return null;
+        if (! $this->invoiceId) {
+            return null;
+        }
+
         return Invoice::with('items')->find($this->invoiceId);
     }
 
     #[Computed]
     public function kembalian(): float
     {
-        if ($this->metodePembayaran !== 'tunai') return 0;
+        if ($this->metodePembayaran !== 'tunai') {
+            return 0;
+        }
         $bayar = (float) str_replace(',', '', $this->jumlahTunai);
-        $sisa  = $this->invoice ? (float) $this->invoice->sisa : 0;
+        $sisa = $this->invoice ? (float) $this->invoice->sisa : 0;
+
         return max(0, $bayar - $sisa);
     }
 
     #[Computed]
     public function hasPendingResep(): bool
     {
-        if (! $this->kunjunganId) return false;
+        if (! $this->kunjunganId) {
+            return false;
+        }
         $k = Kunjungan::find($this->kunjunganId);
-        if (! $k) return false;
+        if (! $k) {
+            return false;
+        }
+
         return $k->resep()->where('is_locked', false)->exists();
     }
 
@@ -132,10 +170,14 @@ class TagihanPasien extends Component
     #[Computed]
     public function ttvSudahFinal(): bool
     {
-        if (! $this->kunjunganId) return false;
+        if (! $this->kunjunganId) {
+            return false;
+        }
 
         $kunjungan = Kunjungan::with('asesmenPerawat')->find($this->kunjunganId);
-        if (! $kunjungan) return false;
+        if (! $kunjungan) {
+            return false;
+        }
 
         return $kunjungan->status === 'selesai'
             || (bool) $kunjungan->asesmenPerawat?->is_final;
@@ -151,15 +193,15 @@ class TagihanPasien extends Component
             ->orderByRaw("FIELD(status,'selesai','dalam_pemeriksaan','menunggu')")
             ->get()
             ->map(fn ($k) => [
-                'id'             => $k->id,
-                'nomor_antrean'  => $k->nomor_antrean,
-                'pasien_nama'    => $k->pasien->nama,
-                'no_rm'          => $k->pasien->nomor_rm,
-                'poli'           => $k->poli?->nama ?? '-',
-                'dokter'         => $k->dokter?->user?->nama ?? '-',
-                'tipe'           => $k->tipe_pembayaran,
-                'tanggal'        => $k->tanggal->format('d/m/Y'),
-                'status'         => $k->status,
+                'id' => $k->id,
+                'nomor_antrean' => $k->nomor_antrean,
+                'pasien_nama' => $k->pasien->nama,
+                'no_rm' => $k->pasien->nomor_rm,
+                'poli' => $k->poli?->nama ?? '-',
+                'dokter' => $k->dokter?->user?->nama ?? '-',
+                'tipe' => $k->tipe_pembayaran,
+                'tanggal' => $k->tanggal->format('d/m/Y'),
+                'status' => $k->status,
                 'invoice_status' => optional($k->invoice)->status,
             ])
             ->toArray();
@@ -175,6 +217,7 @@ class TagihanPasien extends Component
     {
         if (strlen($this->searchPasien) < 2) {
             $this->searchResults = [];
+
             return;
         }
 
@@ -183,7 +226,7 @@ class TagihanPasien extends Component
         $this->searchResults = Kunjungan::with('pasien', 'dokter.user', 'poli', 'invoice')
             ->whereHas('pasien', function ($q) {
                 $q->where('nama', 'like', "%{$this->searchPasien}%")
-                  ->orWhere('nomor_rm', 'like', "%{$this->searchPasien}%");
+                    ->orWhere('nomor_rm', 'like', "%{$this->searchPasien}%");
             })
             ->whereNotIn('status', ['dibatalkan'])
             ->where('tanggal', '>=', now()->subDays(30))
@@ -192,15 +235,15 @@ class TagihanPasien extends Component
             ->limit(10)
             ->get()
             ->map(fn ($k) => [
-                'id'             => $k->id,
-                'nomor_antrean'  => $k->nomor_antrean,
-                'pasien_nama'    => $k->pasien->nama,
-                'no_rm'          => $k->pasien->nomor_rm,
-                'poli'           => $k->poli?->nama ?? '-',
-                'dokter'         => $k->dokter?->user?->nama ?? '-',
-                'tipe'           => $k->tipe_pembayaran,
-                'tanggal'        => $k->tanggal->format('d/m/Y'),
-                'status'         => $k->status,
+                'id' => $k->id,
+                'nomor_antrean' => $k->nomor_antrean,
+                'pasien_nama' => $k->pasien->nama,
+                'no_rm' => $k->pasien->nomor_rm,
+                'poli' => $k->poli?->nama ?? '-',
+                'dokter' => $k->dokter?->user?->nama ?? '-',
+                'tipe' => $k->tipe_pembayaran,
+                'tanggal' => $k->tanggal->format('d/m/Y'),
+                'status' => $k->status,
                 'invoice_status' => optional($k->invoice)->status,
             ])
             ->toArray();
@@ -208,10 +251,12 @@ class TagihanPasien extends Component
 
     public function selectKunjungan(int $id): void
     {
-        $this->kunjunganId   = $id;
+        $this->kunjunganId = $id;
         $this->searchResults = [];
-        $this->searchPasien  = '';
-        unset($this->kunjungan, $this->invoice, $this->hasPendingResep);
+        $this->searchPasien = '';
+        $this->resepCart = [];
+        $this->searchKomponen = '';
+        unset($this->kunjungan, $this->invoice, $this->hasPendingResep, $this->komponenList, $this->resepObatList);
 
         // Fetch tagihan jika:
         // 1. Pemeriksaan sudah selesai (status = selesai), ATAU
@@ -229,15 +274,19 @@ class TagihanPasien extends Component
     {
         if (! $this->activeSesi) {
             session()->flash('error', 'Buka kas terlebih dahulu.');
+
             return;
         }
 
         $kunjungan = Kunjungan::with('asesmenPerawat')->find($this->kunjunganId);
-        if (! $kunjungan) return;
+        if (! $kunjungan) {
+            return;
+        }
 
         if ($kunjungan->status === 'dibatalkan') {
             session()->flash('error', 'Kunjungan ini sudah dibatalkan.');
             $this->kunjunganId = null;
+
             return;
         }
 
@@ -247,16 +296,17 @@ class TagihanPasien extends Component
         if ($kunjungan->status !== 'selesai' && ! $kunjungan->asesmenPerawat) {
             session()->flash('error', 'Isi tanda vital terlebih dahulu sebelum dapat membuat tagihan.');
             $this->kunjunganId = null;
+
             return;
         }
 
         $invoice = $this->invoiceService->createOrRefresh($kunjungan, $this->activeSesi);
 
-        $this->invoiceId     = $invoice->id;
-        $this->editDiskon    = $invoice->items->pluck('diskon_nilai', 'id')
+        $this->invoiceId = $invoice->id;
+        $this->editDiskon = $invoice->items->pluck('diskon_nilai', 'id')
             ->map(fn ($v) => (string) ($v ?? 0))
             ->toArray();
-        $this->editDiskonTipe    = $invoice->items->pluck('diskon_tipe', 'id')
+        $this->editDiskonTipe = $invoice->items->pluck('diskon_tipe', 'id')
             ->map(fn ($v) => (string) ($v ?? 'nominal'))
             ->toArray();
         $this->editQty = $invoice->items->pluck('qty', 'id')
@@ -273,9 +323,11 @@ class TagihanPasien extends Component
         $this->authorize('billing.edit');
 
         $item = InvoiceItem::find($itemId);
-        if (! $item || $item->billing->status !== 'belum_bayar') return;
+        if (! $item || $item->billing->status !== 'belum_bayar') {
+            return;
+        }
 
-        $tipe  = (string) ($this->editDiskonTipe[$itemId] ?? 'nominal');
+        $tipe = (string) ($this->editDiskonTipe[$itemId] ?? 'nominal');
         $nilai = (float) ($this->editDiskon[$itemId] ?? 0);
 
         // Konversi nilai ke nominal Rp untuk disimpan
@@ -292,10 +344,10 @@ class TagihanPasien extends Component
         }
 
         $item->update([
-            'diskon_tipe'   => $tipe,
-            'diskon_nilai'  => $nilai,
-            'diskon_item'   => $diskonNominal,
-            'subtotal'      => max(0, $bruto - $diskonNominal),
+            'diskon_tipe' => $tipe,
+            'diskon_nilai' => $nilai,
+            'diskon_item' => $diskonNominal,
+            'subtotal' => max(0, $bruto - $diskonNominal),
         ]);
 
         $this->invoiceService->recalcTotal($item->billing);
@@ -316,12 +368,16 @@ class TagihanPasien extends Component
         $this->authorize('billing.edit');
 
         $item = InvoiceItem::find($itemId);
-        if (! $item || $item->billing->status !== 'belum_bayar') return;
+        if (! $item || $item->billing->status !== 'belum_bayar') {
+            return;
+        }
 
         // Obat/racikan: qty terikat ke resep yg sudah dikunci apoteker & stok
         // yg sudah keluar -- koreksi lewat Retur Resep, bukan di kasir (sama
         // alasannya dgn tombol hapus yg disembunyikan utk jenis ini).
-        if (in_array($item->jenis, ['obat', 'racikan'], true)) return;
+        if (in_array($item->jenis, ['obat', 'racikan'], true)) {
+            return;
+        }
 
         // Qty minimal 0.01 (kolom decimal:2) -- item yg benar2 tidak dipakai
         // dihapus lewat tombol hapus, bukan dgn set qty 0.
@@ -333,6 +389,7 @@ class TagihanPasien extends Component
         } catch (\DomainException $e) {
             $this->editQty[$itemId] = (string) $item->qty;
             $this->dispatch('notify', type: 'error', message: $e->getMessage());
+
             return;
         }
 
@@ -341,11 +398,12 @@ class TagihanPasien extends Component
             // menyisakan angka invalid yg terlihat seolah sudah tersimpan.
             $this->editQty[$itemId] = (string) $item->qty;
             $this->dispatch('notify', type: 'error', message: 'Qty minimal 0.01. Gunakan tombol hapus untuk membuang item.');
+
             return;
         }
 
         $bruto = $item->harga_satuan * $qty;
-        $tipe  = (string) ($item->diskon_tipe ?? 'nominal');
+        $tipe = (string) ($item->diskon_tipe ?? 'nominal');
         $nilai = (float) ($item->diskon_nilai ?? 0);
 
         if ($tipe === 'persen') {
@@ -356,9 +414,9 @@ class TagihanPasien extends Component
         }
 
         $item->update([
-            'qty'         => $qty,
+            'qty' => $qty,
             'diskon_item' => $diskonNominal,
-            'subtotal'    => max(0, $bruto - $diskonNominal),
+            'subtotal' => max(0, $bruto - $diskonNominal),
         ]);
 
         // Sinkronkan tampilan input dgn nilai yg benar2 tersimpan (hasil round).
@@ -373,14 +431,16 @@ class TagihanPasien extends Component
         $this->authorize('billing.edit');
 
         $invoice = Invoice::find($this->invoiceId);
-        if (! $invoice || $invoice->status !== 'belum_bayar') return;
+        if (! $invoice || $invoice->status !== 'belum_bayar') {
+            return;
+        }
 
-        $tipe  = (string) ($this->diskonGlobalTipe ?? 'nominal');
+        $tipe = (string) ($this->diskonGlobalTipe ?? 'nominal');
         $nilai = max(0, (float) $this->diskonGlobalNominal);
 
         // Konversi nilai ke nominal Rp untuk disimpan
-        $subtotalItems   = $invoice->items->sum('subtotal');
-        $diskonNominal   = 0;
+        $subtotalItems = $invoice->items->sum('subtotal');
+        $diskonNominal = 0;
 
         if ($tipe === 'persen') {
             // Clamp persentase 0-100%
@@ -392,9 +452,9 @@ class TagihanPasien extends Component
         }
 
         $invoice->update([
-            'diskon_global_tipe'  => $tipe,
+            'diskon_global_tipe' => $tipe,
             'diskon_global_nilai' => $nilai,
-            'diskon_global'       => $diskonNominal,
+            'diskon_global' => $diskonNominal,
         ]);
 
         $this->invoiceService->recalcTotal($invoice);
@@ -406,7 +466,9 @@ class TagihanPasien extends Component
         $this->authorize('billing.edit');
 
         $item = InvoiceItem::find($itemId);
-        if (! $item || $item->jenis === 'obat' || $item->billing->status !== 'belum_bayar') return;
+        if (! $item || $item->jenis === 'obat' || $item->billing->status !== 'belum_bayar') {
+            return;
+        }
 
         $billing = $item->billing;
         // BHP kasir: hapus juga baris pemakaian_alkes, kalau tidak item muncul lagi saat tagihan dimuat ulang.
@@ -421,31 +483,33 @@ class TagihanPasien extends Component
         $this->authorize('billing.edit');
 
         $this->validate([
-            'manualNama'  => 'required|string|max:255',
-            'manualQty'   => 'required|numeric|min:0.01',
+            'manualNama' => 'required|string|max:255',
+            'manualQty' => 'required|numeric|min:0.01',
             'manualHarga' => 'required|numeric|min:0',
         ], [
-            'manualNama.required'  => 'Nama item wajib diisi.',
-            'manualQty.required'   => 'Qty wajib diisi.',
+            'manualNama.required' => 'Nama item wajib diisi.',
+            'manualQty.required' => 'Qty wajib diisi.',
             'manualHarga.required' => 'Harga wajib diisi.',
         ]);
 
         $invoice = Invoice::find($this->invoiceId);
-        if (! $invoice || $invoice->status !== 'belum_bayar') return;
+        if (! $invoice || $invoice->status !== 'belum_bayar') {
+            return;
+        }
 
         $subtotal = (float) $this->manualHarga * (float) $this->manualQty;
 
         $item = $invoice->items()->create([
-            'jenis'        => 'manual',
-            'ref_id'       => null,
-            'nama_item'    => $this->manualNama,
-            'qty'          => $this->manualQty,
-            'satuan'       => $this->manualSatuan ?: null,
+            'jenis' => 'manual',
+            'ref_id' => null,
+            'nama_item' => $this->manualNama,
+            'qty' => $this->manualQty,
+            'satuan' => $this->manualSatuan ?: null,
             'harga_satuan' => $this->manualHarga,
-            'diskon_item'  => 0,
-            'diskon_tipe'  => 'nominal',
+            'diskon_item' => 0,
+            'diskon_tipe' => 'nominal',
             'diskon_nilai' => 0,
-            'subtotal'     => $subtotal,
+            'subtotal' => $subtotal,
         ]);
 
         $this->editDiskon[$item->id] = '0';
@@ -463,6 +527,7 @@ class TagihanPasien extends Component
 
         if (! $this->activeSesi) {
             session()->flash('error', 'Kas tidak aktif. Buka kas terlebih dahulu.');
+
             return;
         }
 
@@ -475,34 +540,38 @@ class TagihanPasien extends Component
         unset($this->ttvSudahFinal);
         if (! $this->ttvSudahFinal) {
             session()->flash('error', 'Tanda vital belum difinalisasi oleh perawat. Pembayaran baru dapat diproses setelah perawat memfinalisasi tanda vital (TTV).');
+
             return;
         }
 
         if ($this->hasPendingResep) {
             session()->flash('error', 'Masih ada resep obat yang belum dikonfirmasi apoteker. Selesaikan dulu sebelum proses pembayaran.');
+
             return;
         }
 
         $invoice = Invoice::with('items')->find($this->invoiceId);
-        if (! $invoice || in_array($invoice->status, ['lunas', 'dibatalkan'])) return;
+        if (! $invoice || in_array($invoice->status, ['lunas', 'dibatalkan'])) {
+            return;
+        }
 
         $rules = ['metodePembayaran' => 'required|in:tunai,non_tunai,asuransi'];
 
         if ($this->metodePembayaran === 'tunai') {
-            $rules['jumlahTunai'] = 'required|numeric|min:' . $invoice->sisa;
+            $rules['jumlahTunai'] = 'required|numeric|min:'.$invoice->sisa;
         } elseif ($this->metodePembayaran === 'non_tunai') {
             // Permintaan user: nama bank & no. kartu/referensi dibuat TIDAK
             // wajib (sebelumnya required) -- beberapa metode non-tunai
             // (mis. QRIS/e-wallet) kadang tidak punya nomor referensi yang
             // praktis dicatat kasir saat itu juga.
-            $rules['bankNama']       = 'nullable|string|max:100';
+            $rules['bankNama'] = 'nullable|string|max:100';
             $rules['nomorReferensi'] = 'nullable|string|max:100';
         } elseif ($this->metodePembayaran === 'asuransi') {
             $rules['namaAsuransi'] = 'required|string|max:100';
         }
 
         $this->validate($rules, [
-            'jumlahTunai.min'       => 'Uang yang dibayar kurang dari total tagihan.',
+            'jumlahTunai.min' => 'Uang yang dibayar kurang dari total tagihan.',
             'namaAsuransi.required' => 'Nama asuransi wajib diisi.',
         ]);
 
@@ -524,18 +593,18 @@ class TagihanPasien extends Component
 
                 // Map metode pembayaran ke format PembayaranSplit
                 $metodeSplit = match ($this->metodePembayaran) {
-                    'tunai'     => 'tunai',
+                    'tunai' => 'tunai',
                     'non_tunai' => $this->tipeKartu ?? 'transfer',
-                    'asuransi'  => 'asuransi',
+                    'asuransi' => 'asuransi',
                 };
 
                 PembayaranSplit::create([
-                    'billing_id'    => $invoiceLocked->id,
-                    'sesi_kas_id'   => $this->activeSesi->id,
-                    'user_id'       => Auth::id(),
-                    'metode'        => $metodeSplit,
-                    'jumlah'        => $jumlah,
-                    'referensi'     => $this->nomorReferensi ?: null,
+                    'billing_id' => $invoiceLocked->id,
+                    'sesi_kas_id' => $this->activeSesi->id,
+                    'user_id' => Auth::id(),
+                    'metode' => $metodeSplit,
+                    'jumlah' => $jumlah,
+                    'referensi' => $this->nomorReferensi ?: null,
                     'nama_asuransi' => $this->namaAsuransi ?: null,
                     'tanggal_bayar' => now(),
                 ]);
@@ -558,6 +627,7 @@ class TagihanPasien extends Component
         } catch (\DomainException $e) {
             session()->flash('error', $e->getMessage());
             unset($this->invoice, $this->activeSesi);
+
             return;
         }
 
@@ -579,18 +649,45 @@ class TagihanPasien extends Component
             'editDiskon', 'editDiskonTipe', 'editQty', 'diskonGlobalNominal', 'diskonGlobalTipe',
             'metodePembayaran', 'jumlahTunai', 'bankNama',
             'nomorReferensi', 'namaAsuransi', 'catatanBayar',
+            'resepCart', 'searchKomponen',
         ]);
         $this->metodePembayaran = 'tunai';
-        $this->tipeKartu        = 'debit';
+        $this->tipeKartu = 'debit';
         unset($this->kunjungan, $this->invoice, $this->kembalian, $this->hasPendingResep, $this->activeSesi);
     }
 
     // ── Tambah Komponen ──────────────────────────────────────────
 
     #[Computed]
+    public function resepObatList(): array
+    {
+        $q = strlen($this->searchKomponen) >= 2 ? $this->searchKomponen : null;
+
+        return Barang::where('jenis', 'obat')
+            ->where('is_active', true)
+            ->where('stok', '>', 0)
+            ->when($q, fn ($query) => $query->where(function ($w) use ($q) {
+                $w->where('nama', 'like', "%{$q}%")
+                    ->orWhere('kode', 'like', "%{$q}%")
+                    ->orWhere('barcode', 'like', "%{$q}%")
+                    ->orWhere('nama_generik', 'like', "%{$q}%");
+            }))
+            ->orderBy('nama')
+            ->limit(40)
+            ->get(['id', 'kode', 'nama', 'satuan', 'stok'])
+            ->map(fn (Barang $barang) => [
+                'id' => $barang->id,
+                'nama' => $barang->nama,
+                'satuan' => $barang->satuan,
+                'info' => "Stok {$barang->stok}",
+            ])
+            ->toArray();
+    }
+
+    #[Computed]
     public function komponenList(): array
     {
-        $q     = strlen($this->searchKomponen) >= 2 ? $this->searchKomponen : null;
+        $q = strlen($this->searchKomponen) >= 2 ? $this->searchKomponen : null;
         $isWna = $this->kunjungan?->pasien?->tipe_pasien === 'WNA';
 
         return match ($this->komponenTab) {
@@ -600,9 +697,9 @@ class TagihanPasien extends Component
                 ->limit(40)
                 ->get()
                 ->map(fn ($i) => [
-                    'id'     => $i->id,
-                    'nama'   => $i->nama,
-                    'harga'  => TarifResolver::pilih(
+                    'id' => $i->id,
+                    'nama' => $i->nama,
+                    'harga' => TarifResolver::pilih(
                         (float) $i->tarif,
                         null,
                         $i->tarif_wna !== null ? (float) $i->tarif_wna : null,
@@ -610,35 +707,35 @@ class TagihanPasien extends Component
                         $isWna,
                     ),
                     'satuan' => 'tindakan',
-                    'info'   => $i->kategori ?? '',
+                    'info' => $i->kategori ?? '',
                 ])
                 ->toArray(),
 
             'peralatan' => PeralatanMedis::where('is_active', true)
                 ->when($q, fn ($query) => $query->where('nama', 'like', "%{$q}%")
-                                                ->orWhere('kode', 'like', "%{$q}%"))
+                    ->orWhere('kode', 'like', "%{$q}%"))
                 ->orderBy('nama')
                 ->limit(40)
                 ->get()
                 ->map(fn ($i) => [
-                    'id'     => $i->id,
-                    'nama'   => $i->nama,
-                    'harga'  => 0,
+                    'id' => $i->id,
+                    'nama' => $i->nama,
+                    'harga' => 0,
                     'satuan' => 'penggunaan',
-                    'info'   => trim(($i->merk ?? '') . ($i->status ? ' · ' . ucfirst($i->status) : '')),
+                    'info' => trim(($i->merk ?? '').($i->status ? ' · '.ucfirst($i->status) : '')),
                 ])
                 ->toArray(),
 
             'lab' => ItemPenunjang::aktif()->lab()
                 ->when($q, fn ($query) => $query->where('nama', 'like', "%{$q}%")
-                                                ->orWhere('kode', 'like', "%{$q}%"))
+                    ->orWhere('kode', 'like', "%{$q}%"))
                 ->orderBy('nama')
                 ->limit(40)
                 ->get()
                 ->map(fn ($i) => [
-                    'id'     => $i->id,
-                    'nama'   => $i->nama,
-                    'harga'  => TarifResolver::pilih(
+                    'id' => $i->id,
+                    'nama' => $i->nama,
+                    'harga' => TarifResolver::pilih(
                         (float) $i->tarif,
                         null,
                         $i->tarif_wna !== null ? (float) $i->tarif_wna : null,
@@ -646,20 +743,20 @@ class TagihanPasien extends Component
                         $isWna,
                     ),
                     'satuan' => 'pemeriksaan',
-                    'info'   => '',
+                    'info' => '',
                 ])
                 ->toArray(),
 
             'radiologi' => ItemPenunjang::aktif()->radiologi()
                 ->when($q, fn ($query) => $query->where('nama', 'like', "%{$q}%")
-                                                ->orWhere('kode', 'like', "%{$q}%"))
+                    ->orWhere('kode', 'like', "%{$q}%"))
                 ->orderBy('nama')
                 ->limit(40)
                 ->get()
                 ->map(fn ($i) => [
-                    'id'     => $i->id,
-                    'nama'   => $i->nama,
-                    'harga'  => TarifResolver::pilih(
+                    'id' => $i->id,
+                    'nama' => $i->nama,
+                    'harga' => TarifResolver::pilih(
                         (float) $i->tarif,
                         null,
                         $i->tarif_wna !== null ? (float) $i->tarif_wna : null,
@@ -667,12 +764,13 @@ class TagihanPasien extends Component
                         $isWna,
                     ),
                     'satuan' => 'pemeriksaan',
-                    'info'   => '',
+                    'info' => '',
                 ])
                 ->toArray(),
 
-            'bhp'  => app(BhpKasirService::class)->daftar($q, $isWna),
+            'bhp' => app(BhpKasirService::class)->daftar($q, $isWna),
             'obat' => app(BhpKasirService::class)->daftar($q, $isWna, 40, BhpKasirService::JENIS_OBAT),
+            'resep' => $this->resepObatList,
 
             default => [],
         };
@@ -680,9 +778,115 @@ class TagihanPasien extends Component
 
     public function switchKomponenTab(string $tab): void
     {
-        $this->komponenTab    = $tab;
+        $this->komponenTab = $tab;
         $this->searchKomponen = '';
-        unset($this->komponenList);
+        $this->resepCart = [];
+        unset($this->komponenList, $this->resepObatList);
+    }
+
+    public function addResepObat(int $barangId): void
+    {
+        $this->authorize('billing.edit');
+        $this->authorize('resep.kasir.create');
+
+        if ($this->komponenTab !== 'resep') {
+            return;
+        }
+
+        $barang = Barang::whereKey($barangId)
+            ->where('jenis', 'obat')
+            ->where('is_active', true)
+            ->where('stok', '>', 0)
+            ->first();
+
+        if (! $barang) {
+            $this->dispatch('notify', type: 'error', message: 'Obat tidak aktif atau stok habis.');
+
+            return;
+        }
+
+        if (collect($this->resepCart)->contains('barang_id', $barang->id)) {
+            $this->dispatch('notify', type: 'warning', message: 'Obat sudah ada di daftar resep.');
+
+            return;
+        }
+
+        $this->resepCart[] = [
+            'barang_id' => $barang->id,
+            'nama' => $barang->nama,
+            'satuan' => $barang->satuan,
+            'stok' => (int) $barang->stok,
+            'jumlah' => 1,
+            'aturan_pakai' => '',
+        ];
+
+        unset($this->resepObatList);
+    }
+
+    public function removeResepObat(int $index): void
+    {
+        $this->authorize('billing.edit');
+        $this->authorize('resep.kasir.create');
+        array_splice($this->resepCart, $index, 1);
+    }
+
+    public function simpanResepKasir(): void
+    {
+        $this->prosesSimpanResepKasir(false);
+    }
+
+    public function simpanDanKonfirmasiResepKasir(): void
+    {
+        $this->prosesSimpanResepKasir(true);
+    }
+
+    private function prosesSimpanResepKasir(bool $konfirmasi): void
+    {
+        $this->authorize('billing.edit');
+        $this->authorize('resep.kasir.create');
+
+        if ($konfirmasi) {
+            $this->authorize('resep.kasir.confirm');
+        }
+
+        $this->validate([
+            'resepCart' => 'required|array|min:1',
+            'resepCart.*.barang_id' => 'required|integer',
+            'resepCart.*.jumlah' => 'required|integer|min:1',
+            'resepCart.*.aturan_pakai' => 'required|string|max:255',
+        ], [
+            'resepCart.required' => 'Tambahkan minimal satu obat.',
+            'resepCart.*.jumlah.required' => 'Jumlah obat wajib diisi.',
+            'resepCart.*.jumlah.integer' => 'Jumlah obat harus bilangan bulat.',
+            'resepCart.*.aturan_pakai.required' => 'Aturan pakai wajib diisi.',
+        ]);
+
+        $invoice = Invoice::with('kunjungan')->find($this->invoiceId);
+        if (! $invoice || $invoice->status !== 'belum_bayar') {
+            $this->dispatch('notify', type: 'error', message: 'Resep hanya dapat ditambahkan ke billing yang belum lunas.');
+
+            return;
+        }
+
+        try {
+            $resep = app(ResepKasirService::class)->simpan($invoice, $this->resepCart, (int) Auth::id());
+
+            if ($konfirmasi) {
+                app(ResepKonfirmasiService::class)->konfirmasi($resep->id, (int) Auth::id(), 'kasir');
+                $this->fetchTagihan();
+                $message = 'Resep berhasil dikonfirmasi dan masuk ke billing.';
+            } else {
+                $message = 'Resep berhasil disimpan dan menunggu konfirmasi apoteker.';
+            }
+
+            $this->resepCart = [];
+            $this->searchKomponen = '';
+            $this->showKomponenForm = false;
+            unset($this->invoice, $this->komponenList, $this->resepObatList, $this->hasPendingResep);
+            $this->dispatch('notify', type: 'success', message: $message);
+        } catch (\DomainException $e) {
+            $this->dispatch('notify', type: 'error', message: $e->getMessage());
+        }
     }
 
     public function addKomponenItem(int $refId, string $nama, float $harga, string $satuan, int $qty): void
@@ -690,28 +894,30 @@ class TagihanPasien extends Component
         $this->authorize('billing.edit');
 
         $invoice = Invoice::find($this->invoiceId);
-        if (! $invoice || $invoice->status !== 'belum_bayar') return;
+        if (! $invoice || $invoice->status !== 'belum_bayar') {
+            return;
+        }
 
-        $qty      = max(1, $qty);
+        $qty = max(1, $qty);
         $subtotal = $harga * $qty;
 
         $jenis = match ($this->komponenTab) {
-            'prosedur'  => 'tindakan',
+            'prosedur' => 'tindakan',
             'peralatan' => 'alkes',
-            default     => 'penunjang',
+            default => 'penunjang',
         };
 
         $item = $invoice->items()->create([
-            'jenis'        => $jenis,
-            'ref_id'       => null,
-            'nama_item'    => $nama,
-            'qty'          => $qty,
-            'satuan'       => $satuan,
+            'jenis' => $jenis,
+            'ref_id' => null,
+            'nama_item' => $nama,
+            'qty' => $qty,
+            'satuan' => $satuan,
             'harga_satuan' => $harga,
-            'diskon_item'  => 0,
-            'diskon_tipe'  => 'nominal',
+            'diskon_item' => 0,
+            'diskon_tipe' => 'nominal',
             'diskon_nilai' => 0,
-            'subtotal'     => $subtotal,
+            'subtotal' => $subtotal,
         ]);
 
         $this->editDiskon[$item->id] = '0';
@@ -739,18 +945,21 @@ class TagihanPasien extends Component
         $this->authorize('billing.edit');
 
         $invoice = Invoice::with('kunjungan.pasien')->find($this->invoiceId);
-        if (! $invoice || $invoice->status !== 'belum_bayar') return;
+        if (! $invoice || $invoice->status !== 'belum_bayar') {
+            return;
+        }
 
         try {
             $item = app(BhpKasirService::class)->tambah($invoice, $barangId, max(1, $qty), (int) Auth::id(), $jenis);
         } catch (\DomainException $e) {
             $this->dispatch('notify', type: 'error', message: $e->getMessage());
+
             return;
         }
 
-        $this->editDiskon[$item->id]     = (string) ($item->diskon_nilai ?? 0);
+        $this->editDiskon[$item->id] = (string) ($item->diskon_nilai ?? 0);
         $this->editDiskonTipe[$item->id] = (string) ($item->diskon_tipe ?? 'nominal');
-        $this->editQty[$item->id]        = (string) $item->qty;
+        $this->editQty[$item->id] = (string) $item->qty;
         unset($this->invoice, $this->komponenList);
 
         $this->dispatch('notify', type: 'success', message: "{$item->nama_item} berhasil ditambahkan ke tagihan.");

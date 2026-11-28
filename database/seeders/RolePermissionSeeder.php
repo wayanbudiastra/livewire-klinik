@@ -3,14 +3,15 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
-use Spatie\Permission\Models\Role;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 class RolePermissionSeeder extends Seeder
 {
     public function run(): void
     {
-        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
         $permissions = [
             'pasien.view', 'pasien.create', 'pasien.edit', 'pasien.delete',
@@ -18,6 +19,7 @@ class RolePermissionSeeder extends Seeder
             'asesmen.view', 'asesmen.create', 'asesmen.edit',
             'soap.view', 'soap.create', 'soap.edit',
             'resep.view', 'resep.create', 'resep.edit',
+            'resep.kasir.create', 'resep.kasir.confirm',
             'obat.view', 'obat.create', 'obat.edit', 'obat.delete',
             'tindakan.view', 'tindakan.create',
             'billing.view', 'billing.create', 'billing.edit',
@@ -109,6 +111,7 @@ class RolePermissionSeeder extends Seeder
             ],
             'apoteker' => [
                 'resep.view', 'resep.edit',
+                'resep.kasir.create', 'resep.kasir.confirm',
                 'obat.view', 'obat.create', 'obat.edit',
                 // Adjustment Stok -- apoteker yg bikin adjustment juga bisa
                 // membatalkannya sendiri jika salah input.
@@ -149,6 +152,7 @@ class RolePermissionSeeder extends Seeder
                 'surat.cetak',
             ],
             'kasir' => [
+                'resep.kasir.create',
                 'pasien.view', 'kunjungan.view',
                 'billing.view', 'billing.create', 'billing.edit', 'billing.cancel',
                 'ritel.susulan', 'billing.gabung',

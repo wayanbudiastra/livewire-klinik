@@ -562,7 +562,8 @@
                     'prosedur'  => ['label' => 'Prosedur',     'color' => 'purple', 'icon' => 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01'],
                     'peralatan' => ['label' => 'Peralatan',    'color' => 'amber',  'icon' => 'M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z'],
                     'bhp'       => ['label' => 'BHP',          'color' => 'emerald','icon' => 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4'],
-                    'obat'      => ['label' => 'Obat',         'color' => 'green',  'icon' => 'M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z'],
+                    'obat'      => ['label' => 'Obat Langsung',         'color' => 'green',  'icon' => 'M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z'],
+                    'resep'     => ['label' => 'Resep',         'color' => 'teal',   'icon' => 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01'],
                     'lab'       => ['label' => 'Laboratorium', 'color' => 'cyan',   'icon' => 'M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18'],
                     'radiologi' => ['label' => 'Radiologi',    'color' => 'rose',   'icon' => 'M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z'],
                 ] as $tabKey => $tabCfg)
@@ -575,6 +576,7 @@
                         'green'  => 'border-green-600 text-green-700 bg-white',
                         'cyan'   => 'border-cyan-600 text-cyan-700 bg-white',
                         'rose'   => 'border-rose-600 text-rose-700 bg-white',
+                        'teal'   => 'border-teal-600 text-teal-700 bg-white',
                         default  => 'border-blue-600 text-blue-700 bg-white',
                     };
                 @endphp
@@ -588,6 +590,16 @@
                 </button>
                 @endforeach
             </div>
+
+            @if($komponenTab === 'resep')
+            <div class="border-b border-teal-100 bg-teal-50 px-4 py-3">
+                <p class="text-xs font-semibold text-teal-800">Input Resep Non-Racikan</p>
+                <p class="mt-1 text-xs text-teal-700">
+                    Dokter pemberi resep: {{ $this->kunjungan?->dokter?->user?->nama ?? 'Belum tersedia' }}
+                </p>
+                <p class="mt-1 text-xs text-teal-700">Simpan resep terlebih dahulu, lalu konfirmasi sebagai apoteker untuk memotong stok dan memasukkannya ke billing.</p>
+            </div>
+            @endif
 
             {{-- Search box --}}
             <div class="border-b border-gray-100 px-4 py-3">
@@ -615,6 +627,61 @@
                 @endif
             </div>
 
+            @if($komponenTab === 'resep')
+            <div class="flex-1 overflow-y-auto">
+                <div class="border-b border-gray-100 divide-y divide-gray-100">
+                    @forelse($this->komponenList as $item)
+                    <div class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-teal-50/40">
+                        <div class="min-w-0">
+                            <p class="truncate text-sm font-medium text-gray-800">{{ $item['nama'] }}</p>
+                            <p class="mt-0.5 text-xs text-gray-500">{{ $item['satuan'] }} &bull; {{ $item['info'] }}</p>
+                        </div>
+                        <button wire:click="addResepObat({{ $item['id'] }})"
+                            class="flex-shrink-0 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700">
+                            Tambah
+                        </button>
+                    </div>
+                    @empty
+                    <div class="px-4 py-6 text-center text-xs text-gray-400">Tidak ada obat aktif dengan stok tersedia.</div>
+                    @endforelse
+                </div>
+
+                @forelse($resepCart as $index => $item)
+                <div class="border-b border-teal-100 bg-teal-50/50 px-4 py-3">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-medium text-gray-800">{{ $item['nama'] }}</p>
+                            <p class="mt-0.5 text-xs text-gray-500">Stok {{ $item['stok'] }} {{ $item['satuan'] }}</p>
+                            <div class="mt-2 flex gap-2">
+                                <input wire:model="resepCart.{{ $index }}.jumlah" type="number" min="1" step="1"
+                                    class="w-20 rounded border-gray-300 text-sm" placeholder="Qty">
+                                <input wire:model="resepCart.{{ $index }}.aturan_pakai" type="text" maxlength="255"
+                                    class="flex-1 rounded border-gray-300 text-sm" placeholder="Aturan pakai, contoh: 3 x 1 sesudah makan">
+                            </div>
+                            @error("resepCart.{$index}.jumlah") <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                            @error("resepCart.{$index}.aturan_pakai") <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                        </div>
+                        <button wire:click="removeResepObat({{ $index }})" class="rounded p-1 text-red-500 hover:bg-red-100" title="Hapus dari resep">×</button>
+                    </div>
+                </div>
+                @empty
+                <div class="px-4 py-10 text-center text-sm text-gray-400">Belum ada obat dalam resep.</div>
+                @endforelse
+
+                <div class="border-b border-gray-100 px-4 py-3">
+                    <button wire:click="simpanResepKasir" wire:loading.attr="disabled" wire:target="simpanResepKasir"
+                        class="w-full rounded-lg bg-teal-600 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-50">
+                        Simpan Resep Menunggu
+                    </button>
+                    @can('resep.kasir.confirm')
+                    <button wire:click="simpanDanKonfirmasiResepKasir" wire:loading.attr="disabled" wire:target="simpanDanKonfirmasiResepKasir"
+                        class="mt-2 w-full rounded-lg border border-teal-600 bg-white px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50">
+                        Simpan dan Konfirmasi sebagai Apoteker
+                    </button>
+                    @endcan
+                </div>
+            </div>
+            @else
             {{-- Item list --}}
             <div class="flex-1 overflow-y-auto divide-y divide-gray-100">
                 @forelse($this->komponenList as $item)
@@ -682,11 +749,12 @@
                 </div>
                 @endforelse
             </div>
+            @endif
 
             {{-- Footer --}}
             <div class="border-t border-gray-200 bg-gray-50 px-5 py-3 flex items-center justify-between">
                 <p class="text-xs text-gray-400">
-                    {{ count($this->komponenList) }} item ditampilkan
+                    {{ $komponenTab === 'resep' ? count($this->resepObatList) : count($this->komponenList) }} item ditampilkan
                 </p>
                 <button wire:click="$set('showKomponenForm', false)"
                     class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50">
