@@ -77,7 +77,8 @@ class ConfigSatuSehat extends Component
 
     /**
      * Uji koneksi ke endpoint OAuth SatuSehat.
-     * Menggunakan Basic Auth: base64(client_id:client_secret).
+     * Kredensial dikirim di body (form-urlencoded), bukan header Basic Auth --
+     * lihat catatan di SatuSehatIhsService::getAccessToken().
      */
     public function testKoneksi(string $env): void
     {
@@ -99,9 +100,11 @@ class ConfigSatuSehat extends Component
 
         try {
             $response = Http::timeout(10)
-                ->withBasicAuth($clientId, $clientSecret)
                 ->asForm()
-                ->post($authUrl . '?grant_type=client_credentials');
+                ->post($authUrl . '?grant_type=client_credentials', [
+                    'client_id'     => $clientId,
+                    'client_secret' => $clientSecret,
+                ]);
 
             $now = now();
 

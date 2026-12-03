@@ -39,10 +39,19 @@ class SatuSehatIhsService
         }
 
         try {
+            // Kredensial dikirim di BODY (form-urlencoded), bukan header Basic
+            // Auth -- sesuai Postman collection resmi SatuSehat ("Generate
+            // Token"). withBasicAuth() sebelumnya menaruh client_id/secret di
+            // header Authorization, yang ternyata DITOLAK server SatuSehat
+            // (401 "client_id atau client_secret combination is
+            // unacceptable") walau kredensialnya sendiri valid -- dibuktikan
+            // lewat tes manual di Postman dengan kredensial yang sama persis.
             $response = Http::timeout(15)
-                ->withBasicAuth($clientId, $secret)
                 ->asForm()
-                ->post($authUrl . '?grant_type=client_credentials');
+                ->post($authUrl . '?grant_type=client_credentials', [
+                    'client_id'     => $clientId,
+                    'client_secret' => $secret,
+                ]);
         } catch (ConnectionException) {
             throw new \RuntimeException(
                 'Tidak dapat terhubung ke server SatuSehat. Periksa koneksi internet.'
