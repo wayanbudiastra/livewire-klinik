@@ -118,7 +118,10 @@ class UserTable extends Component
             if ($hasil['status'] === 'ditemukan') {
                 $this->dispatch('notify', type: 'success', message: "IHS ditemukan: {$hasil['ihs_id']}");
             } else {
-                $this->dispatch('notify', type: 'error', message: $hasil['pesan']);
+                // 'tidak_ditemukan' bukan kegagalan sistem -- lihat catatan
+                // yang sama di PasienTable::fetchIhsSatu().
+                $tipe = $hasil['status'] === 'tidak_ditemukan' ? 'warning' : 'error';
+                $this->dispatch('notify', type: $tipe, message: $hasil['pesan']);
             }
         } catch (\RuntimeException $e) {
             $this->dispatch('notify', type: 'error', message: $e->getMessage());

@@ -86,7 +86,14 @@ class PasienTable extends Component
             if ($ihs['status'] === 'ditemukan') {
                 $this->dispatch('notify', type: 'success', message: "IHS ditemukan: {$ihs['ihs_id']}");
             } else {
-                $this->dispatch('notify', type: 'error', message: $ihs['pesan']);
+                // 'tidak_ditemukan' bukan kegagalan sistem -- NIK/paspor
+                // valid secara format tapi memang belum terdaftar sbg
+                // Patient di SatuSehat (konsisten dgn badge amber di
+                // pasien-ihs-card.blade.php, bukan merah spt error
+                // sungguhan). Sebelumnya selalu didispatch sbg 'error',
+                // membuat kondisi normal ini terlihat seperti kegagalan.
+                $tipe = $ihs['status'] === 'tidak_ditemukan' ? 'warning' : 'error';
+                $this->dispatch('notify', type: $tipe, message: $ihs['pesan']);
             }
         } catch (\RuntimeException $e) {
             $this->dispatch('notify', type: 'error', message: $e->getMessage());
