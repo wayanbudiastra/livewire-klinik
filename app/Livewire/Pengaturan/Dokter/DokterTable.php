@@ -98,6 +98,16 @@ class DokterTable extends Component
         }
     }
 
+    /**
+     * Batas jumlah dokter diproses per klik "Fetch Semua" -- sama alasannya
+     * dengan PasienTable::IHS_BATCH_SIZE: sebelumnya tidak ada batas sama
+     * sekali, jadi klinik dengan banyak dokter belum ber-IHS bisa gampang
+     * melewati timeout PHP-FPM/Nginx karena ini jalan sinkron dalam satu
+     * request HTTP. Dibatasi per-batch + tombol bisa diklik lagi utk
+     * lanjutkan sisanya.
+     */
+    private const IHS_BATCH_SIZE = 20;
+
     public function fetchIhsSemua(): void
     {
         if (! ConfigSatuSehat::aktif()) {
@@ -109,9 +119,9 @@ class DokterTable extends Component
 
         $service = app(SatuSehatIhsService::class);
 
-        $ids = Dokter::whereNull('ihs_status')
-            ->orWhere('ihs_status', 'error')
-            ->pluck('id');
+        $query = Dokter::whereNull('ihs_status')->orWhere('ihs_status', 'error');
+        $sisaSebelum = (clone $query)->count();
+        $ids = (clone $query)->orderBy('id')->limit(self::IHS_BATCH_SIZE)->pluck('id');
 
         $this->ihsRunning = true;
         $this->ihsSelesai = false;
@@ -120,12 +130,14 @@ class DokterTable extends Component
         $this->ihsOk      = 0;
         $this->ihsGagal   = 0;
 
-        if ($this->ihsTotal === 0) {
+        if ($sisaSebelum === 0) {
             $this->ihsRunning = false;
             $this->ihsSelesai = true;
             $this->dispatch('notify', type: 'success', message: 'Semua dokter sudah memiliki IHS ID.');
             return;
         }
+
+        $kenaRateLimit = false;
 
         foreach ($ids as $id) {
             $dokter = Dokter::find($id);
@@ -134,6 +146,15 @@ class DokterTable extends Component
             try {
                 $hasil = $service->fetchDokter($dokter);
                 $hasil['status'] === 'ditemukan' ? $this->ihsOk++ : $this->ihsGagal++;
+
+                // Berhenti lebih awal kalau sudah kena rate limit -- lanjut
+                // memproses sisa batch cuma akan menghasilkan 429 beruntun
+                // yang sama, membuang kuota request tanpa hasil.
+                if ($hasil['rate_limited'] ?? false) {
+                    $kenaRateLimit = true;
+                    $this->ihsDone++;
+                    break;
+                }
             } catch (\RuntimeException $e) {
                 $this->ihsGagal++;
                 $dokter->update([
@@ -151,8 +172,16 @@ class DokterTable extends Component
         $this->ihsSelesai = true;
         unset($this->dokter);
 
-        $this->dispatch('notify', type: 'success',
-            message: "Selesai: {$this->ihsOk} berhasil, {$this->ihsGagal} gagal dari {$this->ihsTotal} dokter.");
+        $sisaSesudah = $sisaSebelum - $this->ihsDone;
+        $ringkasan   = "Batch ini: {$this->ihsOk} berhasil, {$this->ihsGagal} gagal dari {$this->ihsDone} dokter diproses.";
+
+        if ($kenaRateLimit) {
+            $ringkasan = "Dihentikan sementara karena rate limit SatuSehat tercapai ({$this->ihsOk} berhasil sebelum berhenti). Tunggu beberapa menit lalu klik \"Fetch Semua\" lagi.";
+        } elseif ($sisaSesudah > 0) {
+            $ringkasan .= " Masih ada {$sisaSesudah} dokter lagi -- klik \"Fetch Semua\" sekali lagi untuk lanjutkan.";
+        }
+
+        $this->dispatch('notify', type: $kenaRateLimit ? 'error' : 'success', message: $ringkasan);
     }
 
     public function resetIhsBulk(): void

@@ -5,6 +5,7 @@ namespace App\Livewire\Pengaturan\Dokter;
 use App\Models\ConfigSatuSehat;
 use App\Models\Dokter;
 use App\Services\SatuSehat\SatuSehatIhsService;
+use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 class DokterIhsForm extends Component
@@ -21,7 +22,20 @@ class DokterIhsForm extends Component
 
     public function simpanNik(): void
     {
-        $this->validate(['nik' => 'nullable|string|max:16|regex:/^[0-9]*$/']);
+        // Sebelumnya cuma 'max:16' tanpa 'size:16' -- NIK kurang dari 16
+        // digit lolos validasi di sini, baru ketahuan salah setelah
+        // SatuSehat membalas "tidak ditemukan", bukan ditolak dari awal.
+        // Juga belum ada pengecekan keunikan, padahal NIK (DokterProfilForm)
+        // sudah menerapkannya -- dua dokter bisa tersimpan dengan NIK yang
+        // sama tanpa ditolak sistem.
+        $this->validate([
+            'nik' => ['nullable', 'string', 'size:16', 'regex:/^\d{16}$/',
+                      Rule::unique('dokter', 'nik')->ignore($this->dokterId)],
+        ], [
+            'nik.size'   => 'NIK harus tepat 16 digit.',
+            'nik.regex'  => 'NIK hanya boleh berisi angka.',
+            'nik.unique' => 'NIK sudah digunakan dokter lain.',
+        ]);
 
         Dokter::where('id', $this->dokterId)
             ->update(['nik' => $this->nik ?: null]);

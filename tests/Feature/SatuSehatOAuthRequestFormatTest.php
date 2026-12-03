@@ -26,12 +26,24 @@ class SatuSehatOAuthRequestFormatTest extends TestCase
 
     private function buatConfig(): void
     {
-        ConfigSatuSehat::updateOrCreate(['id' => 1], [
-            'is_active' => true,
-            'environment' => 'sandbox',
-            'sandbox_client_id' => 'client-id-uji',
-            'sandbox_client_secret' => 'client-secret-uji',
-        ]);
+        // ConfigSatuSehat::config() mencari baris id=1 secara spesifik
+        // (firstOrNew(['id' => 1])) -- 'id' bukan fillable, dan di
+        // lingkungan test AUTO_INCREMENT MySQL tidak ikut mundur saat
+        // transaksi test lain di-rollback, jadi updateOrCreate(['id' => 1])
+        // bisa diam-diam membuat baris ber-id lain kalau id=1 sudah pernah
+        // "terpakai" sebelumnya. Hapus dulu, lalu set id=1 via assignment
+        // langsung supaya config() konsisten menemukannya.
+        ConfigSatuSehat::query()->delete();
+
+        $cfg = new ConfigSatuSehat();
+        $cfg->id = 1;
+        $cfg->is_active = true;
+        $cfg->environment = 'sandbox';
+        $cfg->sandbox_client_id = 'client-id-uji';
+        $cfg->sandbox_client_secret = 'client-secret-uji';
+        $cfg->save();
+
+        ConfigSatuSehat::clearCache();
     }
 
     public function test_get_access_token_mengirim_kredensial_di_body_bukan_header(): void

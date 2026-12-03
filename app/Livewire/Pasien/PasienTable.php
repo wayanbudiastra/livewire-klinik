@@ -134,6 +134,8 @@ class PasienTable extends Component
             return;
         }
 
+        $kenaRateLimit = false;
+
         foreach ($ids as $id) {
             $pasien = Pasien::find($id);
             if (! $pasien) continue;
@@ -144,6 +146,15 @@ class PasienTable extends Component
                     $this->ihsOk++;
                 } else {
                     $this->ihsGagal++;
+                }
+
+                // Berhenti lebih awal kalau sudah kena rate limit -- lanjut
+                // memproses sisa batch cuma akan menghasilkan 429 beruntun
+                // yang sama, membuang kuota request tanpa hasil.
+                if ($hasil['rate_limited'] ?? false) {
+                    $kenaRateLimit = true;
+                    $this->ihsDone++;
+                    break;
                 }
             } catch (\RuntimeException $e) {
                 $this->ihsGagal++;
@@ -162,14 +173,16 @@ class PasienTable extends Component
         $this->ihsSelesai = true;
         unset($this->pasien);
 
-        $sisaSesudah = $sisaSebelum - $this->ihsTotal;
-        $ringkasan   = "Batch ini: {$this->ihsOk} berhasil, {$this->ihsGagal} gagal dari {$this->ihsTotal} pasien.";
+        $sisaSesudah = $sisaSebelum - $this->ihsDone;
+        $ringkasan   = "Batch ini: {$this->ihsOk} berhasil, {$this->ihsGagal} gagal dari {$this->ihsDone} pasien diproses.";
 
-        if ($sisaSesudah > 0) {
+        if ($kenaRateLimit) {
+            $ringkasan = "Dihentikan sementara karena rate limit SatuSehat tercapai ({$this->ihsOk} berhasil sebelum berhenti). Tunggu beberapa menit lalu klik \"Fetch Semua\" lagi.";
+        } elseif ($sisaSesudah > 0) {
             $ringkasan .= " Masih ada {$sisaSesudah} pasien lagi -- klik \"Fetch Semua\" sekali lagi untuk lanjutkan.";
         }
 
-        $this->dispatch('notify', type: 'success', message: $ringkasan);
+        $this->dispatch('notify', type: $kenaRateLimit ? 'error' : 'success', message: $ringkasan);
     }
 
     public function resetIhsBulk(): void

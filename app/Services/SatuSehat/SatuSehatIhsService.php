@@ -239,9 +239,10 @@ class SatuSehatIhsService
 
         if ($response->status() === 429) {
             return [
-                'ihs_id' => null,
-                'status' => 'error',
-                'pesan'  => 'Rate limit SatuSehat tercapai. Coba lagi beberapa menit.',
+                'ihs_id'       => null,
+                'status'       => 'error',
+                'pesan'        => 'Rate limit SatuSehat tercapai. Coba lagi beberapa menit.',
+                'rate_limited' => true,
             ];
         }
 
