@@ -35,6 +35,17 @@ Racikan, pemilihan dokter selain dokter kunjungan, dan Order Susulan tetap menja
 - Peringatan obat ganda (kriteria 18.6): jika obat yang sama tercatat sebagai item resep dan sebagai Obat Langsung pada kunjungan yang sama, halaman tagihan menampilkan banner peringatan di atas rincian tagihan. Peringatan tidak memblokir pembayaran; keputusan tetap di kasir.
 - Test hak akses (kriteria 18.1): user tanpa `resep.kasir.create` tidak bisa menyimpan resep, dan user tanpa `resep.kasir.confirm` tidak bisa memotong stok. Ditolak sebelum ada data tersimpan.
 
+### Perbaikan: edit/hapus resep kasir yang masih 'menunggu' (5 Desember 2026)
+
+Setelah "Simpan Resep Menunggu" diklik, draft (`$resepCart`) di-reset dan item yang sudah tersimpan tidak pernah tampil lagi di UI manapun untuk diedit/dihapus — `InvoiceService::buildItems()` hanya mengambil resep `is_locked = true` ke Rincian Tagihan, jadi resep `menunggu` memang tidak pernah masuk ke sana. Gap ini ditutup:
+
+- Tab Resep sekarang menampilkan seksi **"Resep Tersimpan (Menunggu Konfirmasi Apoteker)"** terpisah dari form tambah obat baru, berisi item resep `sumber_input = kasir` dan `is_locked = false` milik kunjungan yang sedang dibuka.
+- Tiap item bisa diedit (qty + aturan pakai, dengan validasi stok ulang) atau dihapus. Server memvalidasi ulang `is_locked`, `sumber_input`, dan `kunjungan_id` di setiap aksi — bukan hanya menyembunyikan tombol di Blade.
+- Resep yang sudah dikonfirmasi apoteker (`is_locked = true`) tidak lagi tampil di seksi ini, dan percobaan edit/hapus terhadapnya ditolak di server.
+- Resep dari modul Pemeriksaan (`sumber_input = pemeriksaan`) sengaja TIDAK ditampilkan/diedit di sini — tetap lewat menu Farmasi (`ResepFarmasi.php`), konsisten dengan pemisahan wewenang kasir vs farmasi.
+- Setiap edit/hapus item resep menunggu dicatat ke activity log (`activity('resep')`), sesuai aturan audit data medis.
+- Test baru di `tests/Feature/ResepKasirTest.php` (7 test): tampil di daftar menunggu, edit qty/signa, edit ditolak saat stok kurang, hapus item, hapus item terakhir ikut membuang baris resep kosong, resep terkunci tidak bisa diedit/dihapus, user tanpa permission ditolak.
+
 ---
 
 ## 1. Ringkasan Eksekutif

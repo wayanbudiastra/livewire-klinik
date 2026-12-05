@@ -332,4 +332,147 @@ class ResepKasirTest extends TestCase
             'aturan_pakai' => '1 x 1',
         ]], $this->staff->id);
     }
+
+    // ── Edit/hapus item resep kasir yang sudah tersimpan, status 'menunggu' ──
+
+    public function test_resep_menunggu_yang_tersimpan_tampil_di_resep_menunggu_items(): void
+    {
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1 sesudah makan',
+        ]], $this->staff->id);
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $list = $component->get('resepMenungguItems');
+
+        $this->assertCount(1, $list);
+        $this->assertSame($this->obat->nama, $list[0]['nama']);
+        $this->assertSame(2, $list[0]['jumlah']);
+        $this->assertSame('3 x 1 sesudah makan', $list[0]['aturan_pakai']);
+
+        $item = ItemResep::where('resep_id', $resep->id)->firstOrFail();
+        $this->assertSame($item->id, $list[0]['id']);
+    }
+
+    public function test_kasir_dapat_mengedit_qty_dan_signa_resep_menunggu(): void
+    {
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1 sesudah makan',
+        ]], $this->staff->id);
+        $item = ItemResep::where('resep_id', $resep->id)->firstOrFail();
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $component->call('openEditResepItem', $item->id);
+        $component->assertSet('editResepJumlah', '2');
+        $component->assertSet('editResepSigna', '3 x 1 sesudah makan');
+
+        $component->set('editResepJumlah', '5');
+        $component->set('editResepSigna', '2 x 1 sebelum makan');
+        $component->call('saveEditResepItem');
+
+        $item->refresh();
+        $this->assertSame(5, (int) $item->jumlah);
+        $this->assertSame('2 x 1 sebelum makan', $item->aturan_pakai);
+        $this->assertNull($component->get('editResepItemId'));
+        $this->assertSame(20, (int) $this->obat->fresh()->stok, 'Stok belum dipotong -- resep masih menunggu');
+    }
+
+    public function test_edit_resep_menunggu_ditolak_jika_stok_tidak_cukup(): void
+    {
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1',
+        ]], $this->staff->id);
+        $item = ItemResep::where('resep_id', $resep->id)->firstOrFail();
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $component->call('openEditResepItem', $item->id);
+        $component->set('editResepJumlah', '999');
+        $component->call('saveEditResepItem');
+
+        $this->assertSame(2, (int) $item->fresh()->jumlah, 'Qty tidak boleh berubah kalau stok tidak cukup');
+        $component->assertDispatched('notify');
+    }
+
+    public function test_kasir_dapat_menghapus_item_resep_menunggu(): void
+    {
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1',
+        ]], $this->staff->id);
+        $item = ItemResep::where('resep_id', $resep->id)->firstOrFail();
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $component->call('hapusItemResepMenunggu', $item->id);
+
+        $this->assertDatabaseMissing('item_resep', ['id' => $item->id]);
+        // Resep jadi kosong (item satu-satunya dihapus) -- baris resep ikut dibuang.
+        $this->assertDatabaseMissing('resep', ['id' => $resep->id]);
+        $this->assertSame(20, (int) $this->obat->fresh()->stok, 'Stok tidak boleh berubah, resep belum pernah dikonfirmasi');
+    }
+
+    public function test_hapus_item_resep_menunggu_tidak_menghapus_resep_jika_item_lain_masih_ada(): void
+    {
+        $obatLain = Barang::create([
+            'kode' => 'OBR'.rand(1000, 9999), 'nama' => 'Obat Resep Kasir Uji 2', 'jenis' => 'obat',
+            'satuan' => 'tablet', 'stok' => 10, 'harga_pokok' => 500, 'harga_jual' => 1500, 'is_active' => true,
+        ]);
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [
+            ['barang_id' => $this->obat->id, 'jumlah' => 2, 'aturan_pakai' => '3 x 1'],
+            ['barang_id' => $obatLain->id, 'jumlah' => 1, 'aturan_pakai' => '1 x 1'],
+        ], $this->staff->id);
+        $item = ItemResep::where('resep_id', $resep->id)->where('barang_id', $this->obat->id)->firstOrFail();
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $component->call('hapusItemResepMenunggu', $item->id);
+
+        $this->assertDatabaseMissing('item_resep', ['id' => $item->id]);
+        $this->assertDatabaseHas('resep', ['id' => $resep->id]);
+        $this->assertSame(1, ItemResep::where('resep_id', $resep->id)->count());
+    }
+
+    public function test_resep_yang_sudah_dikonfirmasi_tidak_bisa_diedit_atau_dihapus_dari_kasir(): void
+    {
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1',
+        ]], $this->staff->id);
+        $item = ItemResep::where('resep_id', $resep->id)->firstOrFail();
+        app(ResepKonfirmasiService::class)->konfirmasi($resep->id, $this->staff->id, 'kasir');
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+
+        // Tidak lagi tampil di daftar menunggu (sudah terkunci).
+        $this->assertCount(0, $component->get('resepMenungguItems'));
+
+        $component->call('openEditResepItem', $item->id);
+        $this->assertNull($component->get('editResepItemId'), 'Tidak boleh bisa membuka form edit resep yang sudah terkunci');
+
+        $component->call('hapusItemResepMenunggu', $item->id);
+        $this->assertDatabaseHas('item_resep', ['id' => $item->id]);
+    }
+
+    public function test_user_tanpa_permission_input_resep_tidak_bisa_edit_atau_hapus(): void
+    {
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1',
+        ]], $this->staff->id);
+        $item = ItemResep::where('resep_id', $resep->id)->firstOrFail();
+
+        $user = $this->buatUserKasir(['billing.view', 'billing.create', 'billing.edit']);
+        $this->actingAs($user);
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $component->call('hapusItemResepMenunggu', $item->id);
+
+        $this->assertDatabaseHas('item_resep', ['id' => $item->id]);
+    }
 }

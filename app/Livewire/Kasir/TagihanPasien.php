@@ -6,6 +6,7 @@ use App\Models\Barang;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\ItemPenunjang;
+use App\Models\ItemResep;
 use App\Models\Kunjungan;
 use App\Models\MasterTindakan;
 use App\Models\PembayaranSplit;
@@ -63,6 +64,16 @@ class TagihanPasien extends Component
 
     // Input resep non-racikan dari kasir
     public array $resepCart = [];
+
+    // Edit/hapus item resep kasir yang sudah tersimpan tapi masih 'menunggu'
+    // (belum dikonfirmasi apoteker, is_locked=false). Tidak berlaku utk resep
+    // dari modul Pemeriksaan (sumber_input='pemeriksaan') -- itu diedit lewat
+    // menu Farmasi (ResepFarmasi.php), bukan dari sini.
+    public ?int $editResepItemId = null;
+
+    public string $editResepJumlah = '1';
+
+    public string $editResepSigna = '';
 
     // Global discount
     public string $diskonGlobalNominal = '';
@@ -168,6 +179,51 @@ class TagihanPasien extends Component
     }
 
     /**
+     * Item resep yang SUDAH tersimpan di database tapi masih 'menunggu'
+     * (belum dikonfirmasi apoteker) -- ditampilkan terpisah dari resepCart
+     * (draft obat baru yang belum disimpan) di tab Resep, supaya kasir bisa
+     * mengedit qty/signa atau menghapusnya sebelum konfirmasi.
+     *
+     * Hanya resep non-racikan sumber 'kasir' -- resep dari modul Pemeriksaan
+     * (sumber_input='pemeriksaan') dan racikan tetap diedit lewat menu
+     * Farmasi (ResepFarmasi.php), tidak lewat kasir.
+     *
+     * Catatan edge case (bukan bug baru dari fitur ini): ResepKasirService::
+     * simpan() menggabungkan item baru ke RESEP MENUNGGU APAPUN milik
+     * kunjungan ybs, termasuk resep dokter (sumber_input='pemeriksaan') yang
+     * kebetulan masih belum dikonfirmasi. Kalau itu terjadi, item yang baru
+     * diinput kasir ikut tersimpan di resep ber-sumber_input='pemeriksaan',
+     * sehingga TIDAK muncul di sini -- ini sengaja aman (kasir tidak boleh
+     * mengedit resep yang sudah berisi item dokter), bukan dibiarkan longgar.
+     */
+    #[Computed]
+    public function resepMenungguItems(): array
+    {
+        if (! $this->kunjunganId) {
+            return [];
+        }
+
+        return ItemResep::query()
+            ->whereHas('resep', function ($q) {
+                $q->where('kunjungan_id', $this->kunjunganId)
+                    ->where('sumber_input', 'kasir')
+                    ->menunggu();
+            })
+            ->with('barang:id,nama,satuan,stok')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (ItemResep $item) => [
+                'id' => $item->id,
+                'nama' => $item->barang?->nama ?? '(barang dihapus)',
+                'satuan' => $item->barang?->satuan ?? '',
+                'stok' => (int) ($item->barang?->stok ?? 0),
+                'jumlah' => (int) $item->jumlah,
+                'aturan_pakai' => (string) ($item->aturan_pakai ?? ''),
+            ])
+            ->toArray();
+    }
+
+    /**
      * Tanda vital sudah difinalisasi perawat? Ini gate PEMBAYARAN sejak
      * 2026-11-09 (keputusan kebijakan klinik atas permintaan user): kasir
      * tidak lagi perlu menunggu dokter memfinalisasi SOAP Note, cukup
@@ -267,7 +323,8 @@ class TagihanPasien extends Component
         $this->searchPasien = '';
         $this->resepCart = [];
         $this->searchKomponen = '';
-        unset($this->kunjungan, $this->invoice, $this->hasPendingResep, $this->komponenList, $this->resepObatList);
+        $this->editResepItemId = null;
+        unset($this->kunjungan, $this->invoice, $this->hasPendingResep, $this->komponenList, $this->resepObatList, $this->resepMenungguItems);
 
         // Fetch tagihan jika:
         // 1. Pemeriksaan sudah selesai (status = selesai), ATAU
@@ -802,6 +859,7 @@ class TagihanPasien extends Component
         $this->komponenTab = $tab;
         $this->searchKomponen = '';
         $this->resepCart = [];
+        $this->editResepItemId = null;
         unset($this->komponenList, $this->resepObatList);
     }
 
@@ -903,11 +961,140 @@ class TagihanPasien extends Component
             $this->resepCart = [];
             $this->searchKomponen = '';
             $this->showKomponenForm = false;
-            unset($this->invoice, $this->komponenList, $this->resepObatList, $this->hasPendingResep, $this->obatGanda);
+            unset($this->invoice, $this->komponenList, $this->resepObatList, $this->hasPendingResep, $this->obatGanda, $this->resepMenungguItems);
             $this->dispatch('notify', type: 'success', message: $message);
         } catch (\DomainException $e) {
             $this->dispatch('notify', type: 'error', message: $e->getMessage());
         }
+    }
+
+    // ── Edit/hapus item resep kasir yang sudah tersimpan, status 'menunggu' ──
+
+    public function openEditResepItem(int $itemId): void
+    {
+        $this->authorize('billing.edit');
+        $this->authorize('resep.kasir.create');
+
+        $item = ItemResep::with('resep')->find($itemId);
+        if (! $item || $item->resep?->is_locked
+            || $item->resep?->sumber_input !== 'kasir'
+            || $item->resep?->kunjungan_id !== $this->kunjunganId) {
+            return;
+        }
+
+        $this->editResepItemId = $itemId;
+        $this->editResepJumlah = (string) (int) $item->jumlah;
+        $this->editResepSigna = (string) ($item->aturan_pakai ?? '');
+    }
+
+    public function cancelEditResepItem(): void
+    {
+        $this->editResepItemId = null;
+    }
+
+    public function saveEditResepItem(): void
+    {
+        $this->authorize('billing.edit');
+        $this->authorize('resep.kasir.create');
+
+        $this->validate([
+            'editResepJumlah' => 'required|integer|min:1',
+            'editResepSigna' => 'required|string|max:255',
+        ], [
+            'editResepJumlah.required' => 'Jumlah obat wajib diisi.',
+            'editResepJumlah.integer' => 'Jumlah obat harus bilangan bulat.',
+            'editResepSigna.required' => 'Aturan pakai wajib diisi.',
+        ]);
+
+        // is_locked, sumber_input, dan kunjungan_id WAJIB dicek ulang di sini
+        // (bukan cuma saat openEditResepItem) -- antara form dibuka dan
+        // disimpan, apoteker lain bisa saja sudah mengonfirmasi resep ini
+        // dari menu Farmasi, yang sudah memotong stok sesuai jumlah LAMA.
+        $item = ItemResep::with('resep', 'barang')->find($this->editResepItemId);
+        if (! $item || $item->resep?->is_locked
+            || $item->resep?->sumber_input !== 'kasir'
+            || $item->resep?->kunjungan_id !== $this->kunjunganId) {
+            $this->editResepItemId = null;
+            $this->dispatch('notify', type: 'error', message: 'Resep ini sudah dikonfirmasi apoteker dan tidak dapat diubah lagi.');
+            unset($this->resepMenungguItems);
+
+            return;
+        }
+
+        $jumlah = (int) $this->editResepJumlah;
+        if ($item->barang && $item->barang->stok < $jumlah) {
+            $this->dispatch('notify', type: 'error', message: "Stok {$item->barang->nama} tidak mencukupi (tersisa {$item->barang->stok}).");
+
+            return;
+        }
+
+        $sebelum = ['jumlah' => (int) $item->jumlah, 'aturan_pakai' => $item->aturan_pakai];
+
+        $item->update([
+            'jumlah' => $jumlah,
+            'aturan_pakai' => $this->editResepSigna,
+        ]);
+
+        activity('resep')
+            ->performedOn($item->resep)
+            ->causedBy(Auth::user())
+            ->withProperties([
+                'aksi' => 'edit_item_resep_kasir',
+                'item_resep_id' => $item->id,
+                'sebelum' => $sebelum,
+                'sesudah' => ['jumlah' => $jumlah, 'aturan_pakai' => $this->editResepSigna],
+            ])
+            ->log('Item resep (menunggu) diedit dari kasir');
+
+        $this->editResepItemId = null;
+        unset($this->resepMenungguItems);
+        $this->dispatch('notify', type: 'success', message: 'Item resep diperbarui.');
+    }
+
+    public function hapusItemResepMenunggu(int $itemId): void
+    {
+        $this->authorize('billing.edit');
+        $this->authorize('resep.kasir.create');
+
+        $item = ItemResep::with('resep')->find($itemId);
+        if (! $item || $item->resep?->is_locked
+            || $item->resep?->sumber_input !== 'kasir'
+            || $item->resep?->kunjungan_id !== $this->kunjunganId) {
+            unset($this->resepMenungguItems);
+
+            return;
+        }
+
+        $resep = $item->resep;
+        $namaBarang = $item->barang?->nama;
+
+        activity('resep')
+            ->performedOn($resep)
+            ->causedBy(Auth::user())
+            ->withProperties([
+                'aksi' => 'hapus_item_resep_kasir',
+                'item_resep_id' => $item->id,
+                'barang' => $namaBarang,
+                'jumlah' => (int) $item->jumlah,
+                'aturan_pakai' => $item->aturan_pakai,
+            ])
+            ->log('Item resep (menunggu) dihapus dari kasir');
+
+        $item->delete();
+
+        // Resep kosong (semua item sudah dihapus) tidak perlu dibiarkan
+        // tersisa sebagai baris 'menunggu' tanpa isi -- buang sekalian,
+        // supaya tidak ada resep hantu yang menghalangi hasPendingResep().
+        if ($resep && $resep->itemResep()->count() === 0 && $resep->racikan()->count() === 0) {
+            $resep->delete();
+        }
+
+        if ($this->editResepItemId === $itemId) {
+            $this->editResepItemId = null;
+        }
+
+        unset($this->resepMenungguItems, $this->hasPendingResep);
+        $this->dispatch('notify', type: 'success', message: 'Item resep dihapus.');
     }
 
     public function addKomponenItem(int $refId, string $nama, float $harga, string $satuan, int $qty): void

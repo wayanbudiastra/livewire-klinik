@@ -637,6 +637,63 @@
 
             @if($komponenTab === 'resep')
             <div class="flex-1 overflow-y-auto">
+                @if (count($this->resepMenungguItems))
+                <div class="border-b border-amber-100 bg-amber-50/60">
+                    <p class="px-4 pt-3 text-xs font-semibold text-amber-800">Resep Tersimpan (Menunggu Konfirmasi Apoteker)</p>
+                    <div class="divide-y divide-amber-100">
+                        @foreach ($this->resepMenungguItems as $item)
+                        <div class="px-4 py-3">
+                            @if ($editResepItemId === $item['id'])
+                            <div class="min-w-0">
+                                <p class="truncate text-sm font-medium text-gray-800">{{ $item['nama'] }}</p>
+                                <p class="mt-0.5 text-xs text-gray-500">Stok {{ $item['stok'] }} {{ $item['satuan'] }}</p>
+                                <div class="mt-2 flex gap-2">
+                                    <input wire:model="editResepJumlah" type="number" min="1" step="1"
+                                        class="w-20 rounded border-gray-300 text-sm" placeholder="Qty">
+                                    <input wire:model="editResepSigna" type="text" maxlength="255"
+                                        class="flex-1 rounded border-gray-300 text-sm" placeholder="Aturan pakai">
+                                </div>
+                                @error('editResepJumlah') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                @error('editResepSigna') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                <div class="mt-2 flex gap-2">
+                                    <button wire:click="saveEditResepItem" wire:loading.attr="disabled" wire:target="saveEditResepItem"
+                                        class="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700 disabled:opacity-50">
+                                        Simpan
+                                    </button>
+                                    <button wire:click="cancelEditResepItem"
+                                        class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50">
+                                        Batal
+                                    </button>
+                                </div>
+                            </div>
+                            @else
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="truncate text-sm font-medium text-gray-800">{{ $item['nama'] }}</p>
+                                    <p class="mt-0.5 text-xs text-gray-500">{{ $item['jumlah'] }} {{ $item['satuan'] }} &bull; {{ $item['aturan_pakai'] }}</p>
+                                </div>
+                                <div class="flex flex-shrink-0 gap-1">
+                                    <button wire:click="openEditResepItem({{ $item['id'] }})"
+                                        class="rounded p-1.5 text-teal-600 hover:bg-teal-100" title="Edit qty/signa">
+                                        <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                                        </svg>
+                                    </button>
+                                    <button wire:click="hapusItemResepMenunggu({{ $item['id'] }})" wire:confirm="Hapus item resep ini?"
+                                        class="rounded p-1.5 text-red-500 hover:bg-red-100" title="Hapus">
+                                        <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
+                            @endif
+                        </div>
+                        @endforeach
+                    </div>
+                </div>
+                @endif
+
                 <div class="border-b border-gray-100 divide-y divide-gray-100">
                     @forelse($this->komponenList as $item)
                     <div class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-teal-50/40">
@@ -673,16 +730,18 @@
                     </div>
                 </div>
                 @empty
-                <div class="px-4 py-10 text-center text-sm text-gray-400">Belum ada obat dalam resep.</div>
+                <div class="px-4 py-10 text-center text-sm text-gray-400">Belum ada obat baru ditambahkan.</div>
                 @endforelse
 
                 <div class="border-b border-gray-100 px-4 py-3">
                     <button wire:click="simpanResepKasir" wire:loading.attr="disabled" wire:target="simpanResepKasir"
+                        @disabled(empty($resepCart))
                         class="w-full rounded-lg bg-teal-600 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-50">
                         Simpan Resep Menunggu
                     </button>
                     @can('resep.kasir.confirm')
                     <button wire:click="simpanDanKonfirmasiResepKasir" wire:loading.attr="disabled" wire:target="simpanDanKonfirmasiResepKasir"
+                        @disabled(empty($resepCart))
                         class="mt-2 w-full rounded-lg border border-teal-600 bg-white px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50">
                         Simpan dan Konfirmasi sebagai Apoteker
                     </button>
