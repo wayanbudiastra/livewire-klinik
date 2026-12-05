@@ -86,11 +86,17 @@ class SatuSehatIhsService
      */
     public function fetchPasien(Pasien $pasien): array
     {
-        $nik = $pasien->nik;
+        // trim() -- data lama (sebelum validasi size:16+regex diterapkan di
+        // PasienForm) bisa menyimpan NIK/paspor dgn spasi tersisa di
+        // awal/akhir yg tidak terlihat di layar tapi membuat identifier yg
+        // dikirim ke SatuSehat berbeda dari nilai aslinya, menghasilkan
+        // 'tidak_ditemukan' meski NIK sebenarnya valid & terdaftar
+        // (dibuktikan manual: NIK yang sama berhasil 200 OK via Postman).
+        $nik = $pasien->nik ? trim($pasien->nik) : null;
 
         // WNI lookup via NIK, WNA via paspor
         if ($pasien->tipe_pasien === 'WNA') {
-            $identifier = $pasien->no_paspor;
+            $identifier = $pasien->no_paspor ? trim($pasien->no_paspor) : null;
             $prefix     = 'https://fhir.kemkes.go.id/id/paspor';
         } else {
             $identifier = $nik;
