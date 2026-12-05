@@ -190,7 +190,7 @@
                     </div>
                     <div>
                         <label class="block text-xs text-gray-600">Qty *</label>
-                        <input wire:model="manualQty" type="number" min="0.01" step="0.01"
+                        <input wire:model="manualQty" type="number" min="1" step="1"
                             class="mt-1 w-24 rounded-lg border-gray-300 text-sm shadow-sm" value="1">
                         @error('manualQty') <p class="text-xs text-red-500">{{ $message }}</p> @enderror
                     </div>
@@ -262,7 +262,7 @@
                                 <div class="flex items-center justify-end gap-1">
                                     <input wire:model="editQty.{{ $item->id }}"
                                         wire:change="updateQtyItem({{ $item->id }})"
-                                        type="number" min="0.01" step="0.01"
+                                        type="number" min="1" step="1"
                                         class="w-24 rounded border-gray-300 text-right text-xs shadow-sm">
                                     <span class="text-gray-600 text-xs min-w-fit">{{ $item->satuan }}</span>
                                 </div>

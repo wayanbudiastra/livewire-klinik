@@ -320,8 +320,11 @@ class TagihanPasien extends Component
         $this->editDiskonTipe = $invoice->items->pluck('diskon_tipe', 'id')
             ->map(fn ($v) => (string) ($v ?? 'nominal'))
             ->toArray();
+        // Qty bilangan bulat tanpa desimal (lihat updateQtyItem()) -- kolom
+        // qty di DB masih decimal:2, jadi (string) $v di sini bisa kembali
+        // "1.00" dst kalau tidak dibulatkan dulu ke int.
         $this->editQty = $invoice->items->pluck('qty', 'id')
-            ->map(fn ($v) => (string) ($v ?? 1))
+            ->map(fn ($v) => (string) (int) round((float) ($v ?? 1)))
             ->toArray();
         $this->diskonGlobalNominal = (string) ($invoice->diskon_global_nilai ?? $invoice->diskon_global ?? 0);
         $this->diskonGlobalTipe = (string) ($invoice->diskon_global_tipe ?? 'nominal');
@@ -390,25 +393,29 @@ class TagihanPasien extends Component
             return;
         }
 
-        // Qty minimal 0.01 (kolom decimal:2) -- item yg benar2 tidak dipakai
-        // dihapus lewat tombol hapus, bukan dgn set qty 0.
-        $qty = round((float) ($this->editQty[$itemId] ?? 0), 2);
+        // Qty bilangan bulat minimal 1 utk semua jenis item (permintaan
+        // user: tidak ada lagi pecahan di Rincian Tagihan) -- item yg
+        // benar2 tidak dipakai dihapus lewat tombol hapus, bukan dgn set
+        // qty 0. Kolom 'qty' masih decimal:2 di DB (tidak diubah -- lihat
+        // InvoiceItem/migration), nilai yg disimpan selalu bilangan bulat
+        // penuh (mis. 2.00), bukan pecahan.
+        $qty = (int) round((float) ($this->editQty[$itemId] ?? 0));
 
         // BHP kasir: qty bulat & tidak boleh melebihi stok.
         try {
             app(BhpKasirService::class)->ubahQty($item, $qty);
         } catch (\DomainException $e) {
-            $this->editQty[$itemId] = (string) $item->qty;
+            $this->editQty[$itemId] = (string) (int) $item->qty;
             $this->dispatch('notify', type: 'error', message: $e->getMessage());
 
             return;
         }
 
-        if ($qty < 0.01) {
+        if ($qty < 1) {
             // Kembalikan tampilan ke nilai tersimpan supaya input tidak
             // menyisakan angka invalid yg terlihat seolah sudah tersimpan.
-            $this->editQty[$itemId] = (string) $item->qty;
-            $this->dispatch('notify', type: 'error', message: 'Qty minimal 0.01. Gunakan tombol hapus untuk membuang item.');
+            $this->editQty[$itemId] = (string) (int) $item->qty;
+            $this->dispatch('notify', type: 'error', message: 'Qty minimal 1. Gunakan tombol hapus untuk membuang item.');
 
             return;
         }
@@ -430,14 +437,10 @@ class TagihanPasien extends Component
             'subtotal' => max(0, $bruto - $diskonNominal),
         ]);
 
-        // Sinkronkan tampilan input dgn nilai yg benar2 tersimpan (hasil round).
-        // number_format() -- bukan (string) $qty: $qty di sini float PHP
-        // mentah hasil round(), (string) 2.0 menghasilkan "2" (desimal
-        // hilang), beda dgn (string) $item->qty di tempat lain yg memang
-        // sudah lewat cast Eloquent 'decimal:2' sehingga selalu "2.00".
-        // Sebelumnya bikin baris yg baru diedit tampil tanpa koma (mis.
-        // "2" bukan "2,00") sampai halaman dimuat ulang.
-        $this->editQty[$itemId] = number_format($qty, 2, '.', '');
+        // Sinkronkan tampilan input dgn nilai yg benar2 tersimpan -- qty
+        // bilangan bulat, jadi tanpa desimal (bukan number_format(...,2)
+        // spt sebelumnya saat qty masih boleh pecahan).
+        $this->editQty[$itemId] = (string) $qty;
 
         $this->invoiceService->recalcTotal($item->billing);
         unset($this->invoice);
@@ -501,11 +504,12 @@ class TagihanPasien extends Component
 
         $this->validate([
             'manualNama' => 'required|string|max:255',
-            'manualQty' => 'required|numeric|min:0.01',
+            'manualQty' => 'required|integer|min:1',
             'manualHarga' => 'required|numeric|min:0',
         ], [
             'manualNama.required' => 'Nama item wajib diisi.',
             'manualQty.required' => 'Qty wajib diisi.',
+            'manualQty.integer' => 'Qty harus bilangan bulat.',
             'manualHarga.required' => 'Harga wajib diisi.',
         ]);
 
@@ -976,7 +980,9 @@ class TagihanPasien extends Component
 
         $this->editDiskon[$item->id] = (string) ($item->diskon_nilai ?? 0);
         $this->editDiskonTipe[$item->id] = (string) ($item->diskon_tipe ?? 'nominal');
-        $this->editQty[$item->id] = (string) $item->qty;
+        // $item->qty sudah lewat cast Eloquent 'decimal:2' -- (int) round()
+        // dulu spy tampil tanpa desimal (mis. "2" bukan "2.00").
+        $this->editQty[$item->id] = (string) (int) round((float) $item->qty);
         unset($this->invoice, $this->komponenList, $this->obatGanda);
 
         $this->dispatch('notify', type: 'success', message: "{$item->nama_item} berhasil ditambahkan ke tagihan.");

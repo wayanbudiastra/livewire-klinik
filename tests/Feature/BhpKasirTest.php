@@ -127,16 +127,21 @@ class BhpKasirTest extends TestCase
     }
 
     /** @test */
-    public function ubah_qty_harus_bulat_dan_tidak_melebihi_stok(): void
+    public function ubah_qty_dibulatkan_ke_bilangan_bulat_dan_tidak_melebihi_stok(): void
     {
+        // Qty SELALU bilangan bulat utk semua jenis item (permintaan user);
+        // input desimal tidak lagi DITOLAK spt sebelumnya (saat masih boleh
+        // 2 desimal) -- sekarang langsung DIBULATKAN ke bilangan bulat
+        // terdekat (round-half-up: 2.5 -> 3), supaya kasir tidak perlu
+        // mengulang input kalau tidak sengaja ketik koma.
         $c = $this->buka()->call('addBhpItem', $this->bhp->id, 2);
         $item = InvoiceItem::where('nama_item', 'Kasa Steril Uji')->firstOrFail();
 
         $c->set("editQty.{$item->id}", '2.5')->call('updateQtyItem', $item->id);
-        $this->assertEquals(2, (float) $item->fresh()->qty, 'Qty desimal ditolak');
+        $this->assertEquals(3, (float) $item->fresh()->qty, 'Qty desimal dibulatkan ke bilangan bulat terdekat');
 
         $c->set("editQty.{$item->id}", '99')->call('updateQtyItem', $item->id);
-        $this->assertEquals(2, (float) $item->fresh()->qty, 'Qty melebihi stok ditolak');
+        $this->assertEquals(3, (float) $item->fresh()->qty, 'Qty melebihi stok ditolak');
 
         $c->set("editQty.{$item->id}", '4')->call('updateQtyItem', $item->id);
         $this->assertEquals(4, (float) $item->fresh()->qty);
@@ -144,23 +149,39 @@ class BhpKasirTest extends TestCase
     }
 
     /** @test */
-    public function ubah_qty_menampilkan_kembali_dua_desimal_di_state_ui(): void
+    public function ubah_qty_item_tindakan_non_bhp_juga_dibulatkan(): void
     {
-        // Bug nyata: updateQtyItem() menyinkronkan editQty[$itemId] dgn
-        // (string) $qty -- $qty di situ float PHP murni hasil round(),
-        // BUKAN $item->qty yg sudah lewat cast Eloquent 'decimal:2'. (string)
-        // 2.0 = "2", bukan "2.00", jadi kolom qty di tabel billing langsung
-        // tampil tanpa koma desimal setelah diedit (mis. input qty "2" dari
-        // bilangan bulat), beda dgn baris lain yg qty-nya belum diedit sama
-        // sekali (masih "1,00" dari load pertama). Baru kembali benar kalau
-        // halaman dimuat ulang (fetchTagihan() membaca ulang dari $item->qty
-        // yg kena cast).
+        // Permintaan user mencakup SEMUA jenis item, bukan cuma BHP/Alkes --
+        // addKomponenItem() dipakai utk Prosedur/Tindakan, Peralatan,
+        // Lab, Radiologi via panel "Tambah Komponen" (tidak lewat
+        // BhpKasirService sama sekali).
+        $c = $this->buka()->call('addKomponenItem', 1, 'Konsultasi Uji', 350000, 'tindakan', 1);
+        $item = InvoiceItem::where('nama_item', 'Konsultasi Uji')->firstOrFail();
+        $this->assertSame('tindakan', $item->jenis);
+
+        $c->set("editQty.{$item->id}", '1.08')->call('updateQtyItem', $item->id);
+
+        $this->assertEquals(1, (float) $item->fresh()->qty, 'Qty desimal dibulatkan, bukan tetap pecahan');
+        $this->assertSame('1', $c->get("editQty.{$item->id}"), 'State UI tanpa desimal');
+    }
+
+    /** @test */
+    public function ubah_qty_menampilkan_kembali_bilangan_bulat_tanpa_desimal_di_state_ui(): void
+    {
+        // Permintaan user: qty di Rincian Tagihan SELALU bilangan bulat
+        // tanpa koma utk semua jenis item (bukan cuma BHP) -- sebelumnya
+        // qty decimal:2 bikin tampilan desimal muncul tak konsisten (mis.
+        // "1,08" dari hasil pembulatan float, atau "2,00" dari cast
+        // Eloquent) tiap kali item ditambah/diedit. Skrg selalu bulat:
+        // state UI (editQty) maupun yg disimpan ke DB (kolom msh
+        // decimal:2, nilainya selalu bilangan bulat penuh).
         $c = $this->buka()->call('addBhpItem', $this->bhp->id, 2);
         $item = InvoiceItem::where('nama_item', 'Kasa Steril Uji')->firstOrFail();
 
         $c->set("editQty.{$item->id}", '4')->call('updateQtyItem', $item->id);
 
-        $this->assertSame('4.00', $c->get("editQty.{$item->id}"), 'State UI harus 2 desimal spt format tampilan lainnya');
+        $this->assertSame('4', $c->get("editQty.{$item->id}"), 'State UI harus bilangan bulat tanpa desimal');
+        $this->assertEquals(4, (float) $item->fresh()->qty);
     }
 
     /** @test */
