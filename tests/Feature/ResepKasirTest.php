@@ -475,4 +475,90 @@ class ResepKasirTest extends TestCase
 
         $this->assertDatabaseHas('item_resep', ['id' => $item->id]);
     }
+
+    // ── Batalkan konfirmasi resep kasir langsung dari panel billing ──
+
+    public function test_resep_terkonfirmasi_tampil_di_resep_terkonfirmasi_list_dan_hilang_dari_menunggu(): void
+    {
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1 sesudah makan',
+        ]], $this->staff->id);
+        app(ResepKonfirmasiService::class)->konfirmasi($resep->id, $this->staff->id, 'kasir');
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+
+        $this->assertCount(0, $component->get('resepMenungguItems'));
+        $terkonfirmasi = $component->get('resepTerkonfirmasiList');
+        $this->assertCount(1, $terkonfirmasi);
+        $this->assertSame($resep->id, $terkonfirmasi[0]['id']);
+        $this->assertSame($this->obat->nama, $terkonfirmasi[0]['items'][0]['nama']);
+    }
+
+    public function test_kasir_dapat_membatalkan_konfirmasi_resep_dan_obat_hilang_dari_tagihan(): void
+    {
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1',
+        ]], $this->staff->id);
+        app(ResepKonfirmasiService::class)->konfirmasi($resep->id, $this->staff->id, 'kasir');
+        $this->assertSame(18, (int) $this->obat->fresh()->stok);
+
+        // invoice_item utk resep terkunci dibangun ulang oleh
+        // InvoiceService::createOrRefresh() (dipanggil lewat fetchTagihan()),
+        // bukan otomatis saat konfirmasi() -- selectKunjungan() memicunya.
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $this->assertDatabaseHas('invoice_item', ['billing_id' => $this->invoice->id, 'jenis' => 'obat']);
+
+        $component->call('batalkanKonfirmasiResepKasir', $resep->id);
+
+        $this->assertSame(20, (int) $this->obat->fresh()->stok, 'Stok harus kembali penuh');
+        $this->assertFalse($resep->fresh()->is_locked);
+        $this->assertSame('menunggu', $resep->fresh()->status);
+        $this->assertDatabaseMissing('invoice_item', ['billing_id' => $this->invoice->id, 'jenis' => 'obat']);
+
+        // Pindah ke daftar menunggu, bisa langsung diedit lagi di kasir.
+        $this->assertCount(1, $component->get('resepMenungguItems'));
+        $this->assertCount(0, $component->get('resepTerkonfirmasiList'));
+        $component->assertDispatched('notify');
+    }
+
+    public function test_batalkan_konfirmasi_resep_ditolak_jika_billing_sudah_lunas(): void
+    {
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1',
+        ]], $this->staff->id);
+        app(ResepKonfirmasiService::class)->konfirmasi($resep->id, $this->staff->id, 'kasir');
+        $this->invoice->fresh()->update(['status' => 'lunas']);
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $component->call('batalkanKonfirmasiResepKasir', $resep->id);
+
+        $this->assertTrue($resep->fresh()->is_locked, 'Resep tidak boleh terbuka kalau billing sudah lunas');
+        $this->assertSame(18, (int) $this->obat->fresh()->stok, 'Stok tidak boleh berubah');
+        $component->assertDispatched('notify');
+    }
+
+    public function test_user_tanpa_permission_confirm_tidak_bisa_batalkan_konfirmasi_resep(): void
+    {
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1',
+        ]], $this->staff->id);
+        app(ResepKonfirmasiService::class)->konfirmasi($resep->id, $this->staff->id, 'kasir');
+
+        $user = $this->buatUserKasir(['billing.view', 'billing.create', 'billing.edit', 'resep.kasir.create']);
+        $this->actingAs($user);
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $component->call('batalkanKonfirmasiResepKasir', $resep->id);
+
+        $this->assertTrue($resep->fresh()->is_locked, 'User tanpa resep.kasir.confirm tidak boleh bisa membatalkan konfirmasi');
+        $this->assertSame(18, (int) $this->obat->fresh()->stok);
+    }
 }

@@ -11,6 +11,7 @@ use App\Models\Kunjungan;
 use App\Models\MasterTindakan;
 use App\Models\PembayaranSplit;
 use App\Models\PeralatanMedis;
+use App\Models\Resep;
 use App\Models\SesiKas;
 use App\Services\Akuntansi\BillingJurnalService;
 use App\Services\Akuntansi\SharingFeeService;
@@ -224,6 +225,44 @@ class TagihanPasien extends Component
     }
 
     /**
+     * Resep sumber 'kasir' yang SUDAH dikonfirmasi (is_locked=true) milik
+     * kunjungan ini -- ditampilkan supaya kasir bisa langsung membatalkan
+     * konfirmasinya (kembalikan stok, buka kunci, hilang dari Rincian
+     * Tagihan begitu invoice di-refresh) tanpa harus pindah ke menu Farmasi.
+     *
+     * Dikelompokkan per resep (bukan per item) karena pembatalan konfirmasi
+     * berlaku untuk satu resep sekaligus (lihat ResepKonfirmasiService::
+     * batalkan()), bukan per item.
+     */
+    #[Computed]
+    public function resepTerkonfirmasiList(): array
+    {
+        if (! $this->kunjunganId) {
+            return [];
+        }
+
+        return Resep::query()
+            ->where('kunjungan_id', $this->kunjunganId)
+            ->where('sumber_input', 'kasir')
+            ->where('is_locked', true)
+            ->with('itemResep.barang:id,nama,satuan')
+            ->orderBy('id')
+            ->get()
+            ->map(fn ($resep) => [
+                'id' => $resep->id,
+                'items' => $resep->itemResep->map(fn (ItemResep $item) => [
+                    'nama' => $item->barang?->nama ?? '(barang dihapus)',
+                    'satuan' => $item->barang?->satuan ?? '',
+                    'jumlah' => (int) $item->jumlah,
+                    'aturan_pakai' => (string) ($item->aturan_pakai ?? ''),
+                ])->toArray(),
+            ])
+            ->filter(fn ($resep) => count($resep['items']) > 0)
+            ->values()
+            ->toArray();
+    }
+
+    /**
      * Tanda vital sudah difinalisasi perawat? Ini gate PEMBAYARAN sejak
      * 2026-11-09 (keputusan kebijakan klinik atas permintaan user): kasir
      * tidak lagi perlu menunggu dokter memfinalisasi SOAP Note, cukup
@@ -324,7 +363,7 @@ class TagihanPasien extends Component
         $this->resepCart = [];
         $this->searchKomponen = '';
         $this->editResepItemId = null;
-        unset($this->kunjungan, $this->invoice, $this->hasPendingResep, $this->komponenList, $this->resepObatList, $this->resepMenungguItems);
+        unset($this->kunjungan, $this->invoice, $this->hasPendingResep, $this->komponenList, $this->resepObatList, $this->resepMenungguItems, $this->resepTerkonfirmasiList);
 
         // Fetch tagihan jika:
         // 1. Pemeriksaan sudah selesai (status = selesai), ATAU
@@ -961,7 +1000,7 @@ class TagihanPasien extends Component
             $this->resepCart = [];
             $this->searchKomponen = '';
             $this->showKomponenForm = false;
-            unset($this->invoice, $this->komponenList, $this->resepObatList, $this->hasPendingResep, $this->obatGanda, $this->resepMenungguItems);
+            unset($this->invoice, $this->komponenList, $this->resepObatList, $this->hasPendingResep, $this->obatGanda, $this->resepMenungguItems, $this->resepTerkonfirmasiList);
             $this->dispatch('notify', type: 'success', message: $message);
         } catch (\DomainException $e) {
             $this->dispatch('notify', type: 'error', message: $e->getMessage());
@@ -1095,6 +1134,43 @@ class TagihanPasien extends Component
 
         unset($this->resepMenungguItems, $this->hasPendingResep);
         $this->dispatch('notify', type: 'success', message: 'Item resep dihapus.');
+    }
+
+    /**
+     * Batalkan konfirmasi resep kasir langsung dari panel billing, tanpa
+     * harus pindah ke menu Farmasi (permintaan user). Stok dikembalikan,
+     * resep dibuka kuncinya (kembali status 'menunggu' -- bisa langsung
+     * diedit lagi di seksi "Resep Tersimpan (Menunggu...)"), dan invoice
+     * di-refresh supaya baris obatnya hilang dari Rincian Tagihan (sesuai
+     * InvoiceService::buildItems() yang hanya mengambil resep is_locked=true).
+     *
+     * Pakai permission resep.kasir.confirm yang sama dengan konfirmasi --
+     * ini kebalikan dari aksi itu, wajar dibatasi ke hak yang sama
+     * (apoteker/role kasir-apoteker), bukan sembarang kasir.
+     */
+    public function batalkanKonfirmasiResepKasir(int $resepId): void
+    {
+        $this->authorize('billing.edit');
+        $this->authorize('resep.kasir.confirm');
+
+        $resep = Resep::find($resepId);
+        if (! $resep || $resep->kunjungan_id !== $this->kunjunganId || $resep->sumber_input !== 'kasir') {
+            $this->dispatch('notify', type: 'error', message: 'Resep tidak ditemukan.');
+
+            return;
+        }
+
+        try {
+            app(ResepKonfirmasiService::class)->batalkan($resepId, (int) Auth::id(), 'kasir');
+        } catch (\DomainException $e) {
+            $this->dispatch('notify', type: 'error', message: $e->getMessage());
+
+            return;
+        }
+
+        $this->fetchTagihan();
+        unset($this->resepTerkonfirmasiList, $this->resepMenungguItems, $this->hasPendingResep);
+        $this->dispatch('notify', type: 'success', message: 'Konfirmasi resep dibatalkan, stok dikembalikan. Obat bisa diedit kembali di daftar menunggu.');
     }
 
     public function addKomponenItem(int $refId, string $nama, float $harga, string $satuan, int $qty): void

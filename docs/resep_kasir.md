@@ -46,6 +46,18 @@ Setelah "Simpan Resep Menunggu" diklik, draft (`$resepCart`) di-reset dan item y
 - Setiap edit/hapus item resep menunggu dicatat ke activity log (`activity('resep')`), sesuai aturan audit data medis.
 - Test baru di `tests/Feature/ResepKasirTest.php` (7 test): tampil di daftar menunggu, edit qty/signa, edit ditolak saat stok kurang, hapus item, hapus item terakhir ikut membuang baris resep kosong, resep terkunci tidak bisa diedit/dihapus, user tanpa permission ditolak.
 
+### Perbaikan: batalkan konfirmasi resep kasir langsung dari panel billing (5 Desember 2026)
+
+Permintaan user: resep yang **sudah dikonfirmasi** (stok sudah terpotong, sudah masuk Rincian Tagihan) perlu bisa dibatalkan dari menu kasir sendiri, tanpa pindah ke menu Farmasi.
+
+- Logika `batalkanKonfirmasi()` yang sebelumnya hanya ada di `ResepFarmasi.php` dipindah ke `ResepKonfirmasiService::batalkan()` (disatukan dengan `konfirmasi()`, parameter `$sumber` sama seperti sebelumnya: `'farmasi'` | `'kasir'`). `ResepFarmasi.php` kini hanya memanggil service ini — tidak ada perubahan perilaku di menu Farmasi.
+- Tab Resep kasir menampilkan seksi baru **"Resep Terkonfirmasi (Sudah Masuk Tagihan)"** (di atas seksi "Menunggu"), berisi resep `sumber_input = kasir` dan `is_locked = true` milik kunjungan ybs, dengan tombol **Batalkan Konfirmasi** per resep.
+- Membatalkan konfirmasi: mengembalikan stok (dengan `MutasiStok` tipe `penyesuaian_masuk`), membuka kunci resep (`is_locked = false`, `status = 'menunggu'`), lalu me-refresh invoice (`fetchTagihan()`) sehingga baris obatnya otomatis hilang dari Rincian Tagihan. Resep langsung pindah ke seksi "Menunggu" dan bisa diedit lagi di situ.
+- Ditolak kalau billing sudah `lunas` (sama seperti aturan lama di Farmasi).
+- Permission: `resep.kasir.confirm` (sama dengan hak konfirmasi — wajar karena ini kebalikannya, dibatasi ke role apoteker/kasir-apoteker, bukan sembarang kasir).
+- Dicatat ke activity log (`activity('resep')`, aksi `batalkan_konfirmasi_resep`, `sumber_pembatalan`).
+- Test baru (4): tampil di daftar terkonfirmasi (dan hilang dari menunggu), batalkan berhasil mengembalikan stok dan menghapus item dari tagihan, ditolak saat billing lunas, user tanpa permission ditolak. Total `ResepKasirTest` 20/20 lulus.
+
 ---
 
 ## 1. Ringkasan Eksekutif

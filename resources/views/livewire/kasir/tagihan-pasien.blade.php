@@ -637,6 +637,36 @@
 
             @if($komponenTab === 'resep')
             <div class="flex-1 overflow-y-auto">
+                @if (count($this->resepTerkonfirmasiList))
+                <div class="border-b border-emerald-100 bg-emerald-50/60">
+                    <p class="px-4 pt-3 text-xs font-semibold text-emerald-800">Resep Terkonfirmasi (Sudah Masuk Tagihan)</p>
+                    <div class="divide-y divide-emerald-100">
+                        @foreach ($this->resepTerkonfirmasiList as $resep)
+                        <div class="px-4 py-3">
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="min-w-0 flex-1 space-y-1">
+                                    @foreach ($resep['items'] as $item)
+                                    <p class="truncate text-sm text-gray-800">
+                                        {{ $item['nama'] }} &bull; {{ $item['jumlah'] }} {{ $item['satuan'] }}
+                                        @if ($item['aturan_pakai']) &bull; {{ $item['aturan_pakai'] }} @endif
+                                    </p>
+                                    @endforeach
+                                </div>
+                                @can('resep.kasir.confirm')
+                                <button wire:click="batalkanKonfirmasiResepKasir({{ $resep['id'] }})"
+                                    wire:confirm="Batalkan konfirmasi resep ini? Stok akan dikembalikan dan obat akan hilang dari Rincian Tagihan sampai dikonfirmasi ulang."
+                                    wire:loading.attr="disabled" wire:target="batalkanKonfirmasiResepKasir({{ $resep['id'] }})"
+                                    class="flex-shrink-0 rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">
+                                    Batalkan Konfirmasi
+                                </button>
+                                @endcan
+                            </div>
+                        </div>
+                        @endforeach
+                    </div>
+                </div>
+                @endif
+
                 @if (count($this->resepMenungguItems))
                 <div class="border-b border-amber-100 bg-amber-50/60">
                     <p class="px-4 pt-3 text-xs font-semibold text-amber-800">Resep Tersimpan (Menunggu Konfirmasi Apoteker)</p>

@@ -4,11 +4,9 @@ namespace App\Livewire\Farmasi;
 
 use App\Models\Barang;
 use App\Models\ItemResep;
-use App\Models\MutasiStok;
 use App\Models\Racikan;
 use App\Models\Resep;
 use App\Services\Farmasi\ResepKonfirmasiService;
-use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -201,84 +199,15 @@ class ResepFarmasi extends Component
 
     public function batalkanKonfirmasi(int $resepId): void
     {
-        $resep = Resep::with([
-            'itemResep.barang',
-            'racikan.bahanRacikan.barang',
-            'kunjungan.invoice',
-        ])->find($resepId);
+        $this->authorize('obat.edit');
 
-        if (! $resep || ! $resep->is_locked) {
-            return;
-        }
-
-        if ($resep->kunjungan?->invoice?->status === 'lunas') {
-            $this->dispatch('notify', ['type' => 'error',
-                'message' => 'Resep tidak dapat dibatalkan karena billing sudah lunas.']);
+        try {
+            app(ResepKonfirmasiService::class)->batalkan($resepId, (int) auth()->id(), 'farmasi');
+        } catch (\DomainException $e) {
+            $this->dispatch('notify', ['type' => 'error', 'message' => $e->getMessage()]);
 
             return;
         }
-
-        DB::transaction(function () use ($resep) {
-            // Kembalikan stok + catat MutasiStok utk tiap pengembalian --
-            // sebelumnya stok dikembalikan tapi TIDAK ada MutasiStok yang
-            // dibuat, jadi Kartu Stok cuma menunjukkan stok berkurang saat
-            // konfirmasi tanpa pernah menunjukkan kapan/kenapa naik lagi
-            // saat dibatalkan (riwayat auditnya bolong).
-            foreach ($resep->itemResep as $item) {
-                if (! $item->barang) {
-                    continue;
-                }
-
-                $stokSebelum = $item->barang->stok;
-                $item->barang->increment('stok', $item->jumlah);
-
-                MutasiStok::create([
-                    'barang_id' => $item->barang->id,
-                    'user_id' => auth()->id(),
-                    'tipe' => 'penyesuaian_masuk',
-                    'jumlah' => $item->jumlah,
-                    'stok_sebelum' => $stokSebelum,
-                    'stok_sesudah' => $stokSebelum + $item->jumlah,
-                    'hpr_sebelum' => $item->barang->harga_pokok,
-                    'hpr_sesudah' => $item->barang->harga_pokok,
-                    'referensi_tipe' => 'resep',
-                    'referensi_id' => $resep->id,
-                    'keterangan' => "Batal konfirmasi Resep #{$resep->id}: {$item->barang->nama}",
-                ]);
-            }
-
-            foreach ($resep->racikan as $racikan) {
-                foreach ($racikan->bahanRacikan as $bahan) {
-                    if (! $bahan->barang) {
-                        continue;
-                    }
-
-                    $stokSebelum = $bahan->barang->stok;
-                    $bahan->barang->increment('stok', $bahan->jumlah);
-
-                    MutasiStok::create([
-                        'barang_id' => $bahan->barang->id,
-                        'user_id' => auth()->id(),
-                        'tipe' => 'penyesuaian_masuk',
-                        'jumlah' => $bahan->jumlah,
-                        'stok_sebelum' => $stokSebelum,
-                        'stok_sesudah' => $stokSebelum + $bahan->jumlah,
-                        'hpr_sebelum' => $bahan->barang->harga_pokok,
-                        'hpr_sesudah' => $bahan->barang->harga_pokok,
-                        'referensi_tipe' => 'resep',
-                        'referensi_id' => $resep->id,
-                        'keterangan' => "Batal konfirmasi Resep #{$resep->id} (racikan {$racikan->nama_racikan}): {$bahan->barang->nama}",
-                    ]);
-                }
-            }
-
-            $resep->update([
-                'is_locked' => false,
-                'locked_by' => null,
-                'locked_at' => null,
-                'status' => 'menunggu',
-            ]);
-        });
 
         unset($this->resepList);
         $this->dispatch('notify', ['type' => 'success',
