@@ -258,4 +258,55 @@ class MedicalReportSnapshotTest extends TestCase
 
         $this->assertStringContainsString('ISPA dari ICD', $html);
     }
+
+    /**
+     * Permintaan user (2026-12-05): label "Treatment" harus SELALU tampil di
+     * section Planning, baik diisi dokter maupun tidak -- sebelumnya seluruh
+     * section Planning (termasuk label Treatment) disembunyikan total kalau
+     * p_treatment/plan/p_notes semuanya kosong, dan Treatment sendiri
+     * disembunyikan sendiri-sendiri kalau cuma field itu yang kosong.
+     */
+    /** @test */
+    public function label_treatment_tetap_tampil_walau_belum_diisi_dokter(): void
+    {
+        $ctx = $this->buatKunjunganDenganSoapLengkap();
+        SoapNoteModel::where('kunjungan_id', $ctx['kunjungan']->id)->update([
+            'p_treatment' => null,
+            'p_advice' => null,
+            'p_notes' => null,
+        ]);
+
+        $surat = app(SuratKeteranganService::class)->simpanResumeMedis(
+            $ctx['kunjungan'], ['dokter_id' => $ctx['dokter']->id, 'bahasa' => 'id'], $ctx['dokterUser']->id
+        );
+
+        $html = $this->renderHtml($surat);
+
+        $this->assertStringContainsString('Perencanaan', $html, 'Section Planning harus tetap tampil walau semua field kosong');
+        $this->assertStringContainsString('Tatalaksana', $html, 'Label Treatment harus tetap tampil walau kosong');
+
+        $posTreatment = strpos($html, 'Tatalaksana');
+        $posAdvice = strpos($html, 'Saran / Rekomendasi');
+        $this->assertNotFalse($posTreatment);
+        $this->assertNotFalse($posAdvice);
+        $this->assertLessThan($posAdvice, $posTreatment, 'Treatment harus tampil sebelum Advice/Rekomendasi walau kosong');
+    }
+
+    /** @test */
+    public function treatment_terisi_tetap_tampil_sebelum_advice(): void
+    {
+        $ctx = $this->buatKunjunganDenganSoapLengkap();
+
+        $surat = app(SuratKeteranganService::class)->simpanResumeMedis(
+            $ctx['kunjungan'], ['dokter_id' => $ctx['dokter']->id, 'bahasa' => 'id'], $ctx['dokterUser']->id
+        );
+
+        $html = $this->renderHtml($surat);
+
+        $this->assertStringContainsString('Paracetamol 3x500mg', $html);
+
+        $posTreatment = strpos($html, 'Paracetamol 3x500mg');
+        $posAdvice = strpos($html, 'Istirahat cukup, banyak minum');
+        $this->assertLessThan($posAdvice, $posTreatment, 'Treatment terisi harus tetap tampil sebelum Advice');
+    }
 }

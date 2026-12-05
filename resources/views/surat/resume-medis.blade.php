@@ -277,24 +277,20 @@
 <div class="field-value empty">{{ $L['no_data'] }}</div>
 @endif
 
-@if(!empty($d['plan_snapshot']) || !empty($d['p_treatment_snapshot']) || !empty($d['p_notes_snapshot']))
+{{-- Planning SELALU tampil, terlepas semua field-nya kosong atau tidak --
+     Treatment khususnya (permintaan user) tetap tampil dgn placeholder "-"
+     kalau dokter belum/tidak mengisinya, bukan hilang sama sekali seperti
+     sebelumnya. --}}
 <div class="section-title">{{ $L['planning'] }}</div>
 
-@if(!empty($d['p_treatment_snapshot']))
 <span class="field-label">{{ $L['treatment'] }}</span>
-<div class="field-value">{!! $teks($d['p_treatment_snapshot']) !!}</div>
-@endif
+<div class="field-value">{!! $teks(($d['p_treatment_snapshot'] ?? null) ?: $L['no_data']) !!}</div>
 
-@if(!empty($d['plan_snapshot']))
 <span class="field-label">{{ $L['doctor_recommendation'] }}</span>
-<div class="field-value">{!! $teks($d['plan_snapshot']) !!}</div>
-@endif
+<div class="field-value">{!! $teks(($d['plan_snapshot'] ?? null) ?: $L['no_data']) !!}</div>
 
-@if(!empty($d['p_notes_snapshot']))
 <span class="field-label">{{ $L['plan_notes'] }}</span>
-<div class="field-value">{!! $teks($d['p_notes_snapshot']) !!}</div>
-@endif
-@endif
+<div class="field-value">{!! $teks(($d['p_notes_snapshot'] ?? null) ?: $L['no_data']) !!}</div>
 
 @if(!empty($d['escorted']) || !empty($d['flight']) || !empty($d['recommendation']) || !empty($d['fasilitas_bandara']))
 <table class="info-table" style="width:100%; margin-top:8px;">
