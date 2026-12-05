@@ -4,9 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\AsesmenPerawat;
 use App\Models\Dokter;
+use App\Models\Klinik;
 use App\Models\Kunjungan;
+use App\Models\MasterTindakan;
 use App\Models\Pasien;
 use App\Models\SoapNote as SoapNoteModel;
+use App\Models\SuratKeterangan;
+use App\Models\Tindakan;
 use App\Models\User;
 use App\Services\Pemeriksaan\SuratKeteranganService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -33,19 +37,19 @@ class MedicalReportSnapshotTest extends TestCase
     private function buatKunjunganDenganSoapLengkap(): array
     {
         $dokterUser = User::create([
-            'nama' => 'Dr. Test ' . uniqid(), 'email' => 'dokter-' . uniqid() . '@example.test',
+            'nama' => 'Dr. Test '.uniqid(), 'email' => 'dokter-'.uniqid().'@example.test',
             'password' => Hash::make('password'), 'is_active' => true,
         ]);
         $dokterUser->assignRole('dokter');
         $dokter = Dokter::create(['user_id' => $dokterUser->id]);
 
         $pasien = Pasien::create([
-            'nomor_rm' => 'RM-' . uniqid(), 'nama' => 'Pasien Test', 'tempat_lahir' => 'Denpasar',
+            'nomor_rm' => 'RM-'.uniqid(), 'nama' => 'Pasien Test', 'tempat_lahir' => 'Denpasar',
             'tanggal_lahir' => '1990-01-01', 'jenis_kelamin' => 'L', 'alamat' => 'Jl. Test', 'telepon' => '08123',
         ]);
 
         $kunjungan = Kunjungan::create([
-            'nomor_antrean' => 'A-' . uniqid(), 'pasien_id' => $pasien->id, 'dokter_id' => $dokter->id,
+            'nomor_antrean' => 'A-'.uniqid(), 'pasien_id' => $pasien->id, 'dokter_id' => $dokter->id,
             'status' => 'dalam_pemeriksaan', 'tanggal' => now(),
         ]);
 
@@ -55,22 +59,22 @@ class MedicalReportSnapshotTest extends TestCase
         ]);
 
         SoapNoteModel::create([
-            'kunjungan_id'              => $kunjungan->id,
-            's_chief_complaint'         => 'Keluhan utama versi dokter',
-            's_hpi'                     => 'Riwayat penyakit sekarang',
-            's_past_medical'            => 'Riwayat hipertensi 5 tahun',
-            's_past_surgical'           => 'Apendektomi 2019',
-            's_allergies'               => 'Alergi penisilin',
-            's_other'                   => 'Catatan subjektif lainnya',
-            'o_physical_exam'           => 'Keadaan umum baik',
-            'o_supporting_examination'  => 'Rontgen thorax dalam batas normal',
-            'a_primary_diagnosis'       => 'ISPA',
-            'a_differential_diagnosis'  => 'Faringitis akut',
-            'icd_codes'                 => [['kode' => 'J06.9', 'nama' => 'ISPA', 'is_primary' => true]],
-            'p_advice'                  => 'Istirahat cukup, banyak minum',
-            'p_treatment'               => 'Paracetamol 3x500mg',
-            'p_notes'                   => 'Kontrol jika demam berlanjut 3 hari',
-            'is_final'                  => true,
+            'kunjungan_id' => $kunjungan->id,
+            's_chief_complaint' => 'Keluhan utama versi dokter',
+            's_hpi' => 'Riwayat penyakit sekarang',
+            's_past_medical' => 'Riwayat hipertensi 5 tahun',
+            's_past_surgical' => 'Apendektomi 2019',
+            's_allergies' => 'Alergi penisilin',
+            's_other' => 'Catatan subjektif lainnya',
+            'o_physical_exam' => 'Keadaan umum baik',
+            'o_supporting_examination' => 'Rontgen thorax dalam batas normal',
+            'a_primary_diagnosis' => 'ISPA',
+            'a_differential_diagnosis' => 'Faringitis akut',
+            'icd_codes' => [['kode' => 'J06.9', 'nama' => 'ISPA', 'is_primary' => true]],
+            'p_advice' => 'Istirahat cukup, banyak minum',
+            'p_treatment' => 'Paracetamol 3x500mg',
+            'p_notes' => 'Kontrol jika demam berlanjut 3 hari',
+            'is_final' => true,
         ]);
 
         return compact('dokterUser', 'dokter', 'pasien', 'kunjungan');
@@ -158,5 +162,100 @@ class MedicalReportSnapshotTest extends TestCase
 
         $this->assertStringStartsWith('%PDF', $pdf);
         $this->assertGreaterThan(1000, strlen($pdf));
+    }
+
+    /**
+     * Permintaan revisi user (2026-12-05): section "Action" (Tindakan)
+     * dihilangkan sebagai judul terpisah -- datanya digabung ke Objective,
+     * BUKAN dihapus. Dicek lewat HTML mentah (bukan PDF biner) supaya teks
+     * bisa di-assert langsung.
+     */
+    private function renderHtml(SuratKeterangan $surat): string
+    {
+        $surat->loadMissing(['kunjungan.pasien', 'kunjungan.asesmenPerawat', 'kunjungan.soapNote', 'dokter.user']);
+
+        return view('surat.resume-medis', [
+            'surat' => $surat,
+            'kunjungan' => $surat->kunjungan,
+            'pasien' => $surat->kunjungan->pasien,
+            'dokter' => $surat->dokter,
+            'klinik' => Klinik::profil(),
+            'isCopy' => false,
+        ])->render();
+    }
+
+    /** @test */
+    public function judul_section_action_tidak_lagi_tampil_tapi_daftar_tindakan_tetap_ada_di_objective(): void
+    {
+        $ctx = $this->buatKunjunganDenganSoapLengkap();
+        $kunjungan = $ctx['kunjungan'];
+
+        $masterTindakan = MasterTindakan::create([
+            'kode' => 'TDK'.uniqid(), 'nama' => 'Nebulizer Test', 'tarif' => 50000, 'is_active' => true,
+        ]);
+        Tindakan::create([
+            'kunjungan_id' => $kunjungan->id, 'master_tindakan_id' => $masterTindakan->id, 'jumlah' => 2,
+        ]);
+
+        $surat = app(SuratKeteranganService::class)->simpanResumeMedis(
+            $kunjungan, ['dokter_id' => $ctx['dokter']->id, 'bahasa' => 'id'], $ctx['dokterUser']->id
+        );
+
+        $html = $this->renderHtml($surat);
+
+        $this->assertStringNotContainsString('class="section-title">Tindakan<', $html, 'Judul section Action/Tindakan tidak boleh tampil lagi sebagai section terpisah');
+        $this->assertStringContainsString('Nebulizer Test', $html, 'Daftar tindakan harus tetap tampil (digabung ke Objective)');
+        $this->assertStringContainsString('(2x)', $html);
+
+        // Tindakan harus muncul SETELAH section Objective, bukan sebelum/di section lain.
+        $posObjective = strpos($html, 'Objektif');
+        $posTindakan = strpos($html, 'Nebulizer Test');
+        $this->assertNotFalse($posObjective);
+        $this->assertNotFalse($posTindakan);
+        $this->assertGreaterThan($posObjective, $posTindakan, 'Tindakan harus tampil setelah section Objective');
+    }
+
+    /** @test */
+    public function primary_diagnosis_menampilkan_teks_bebas_dokter_bukan_nama_icd10_terpilih(): void
+    {
+        $ctx = $this->buatKunjunganDenganSoapLengkap();
+        // a_primary_diagnosis (teks bebas) = 'ISPA' (dari buatKunjunganDenganSoapLengkap)
+        // icd_codes primary nama = 'ISPA' juga -- ganti salah satu biar beda, supaya test benar2 bisa membedakan mana yang tampil.
+        SoapNoteModel::where('kunjungan_id', $ctx['kunjungan']->id)->update([
+            'a_primary_diagnosis' => 'Demam berdarah dengan komplikasi ringan (naratif dokter)',
+            'icd_codes' => [['kode' => 'A91', 'nama' => 'Dengue haemorrhagic fever', 'is_primary' => true]],
+        ]);
+
+        $surat = app(SuratKeteranganService::class)->simpanResumeMedis(
+            $ctx['kunjungan'], ['dokter_id' => $ctx['dokter']->id, 'bahasa' => 'id'], $ctx['dokterUser']->id
+        );
+
+        $html = $this->renderHtml($surat);
+
+        $this->assertStringContainsString('Demam berdarah dengan komplikasi ringan (naratif dokter)', $html);
+        // ICD-10 tetap tampil lengkap di baris Diagnosis ICD-10 (bukan dihapus, cuma tidak lagi menimpa Primary Diagnosis).
+        $this->assertStringContainsString('Dengue haemorrhagic fever', $html);
+
+        $posPrimary = strpos($html, 'Demam berdarah dengan komplikasi ringan');
+        $posIcd = strpos($html, 'Dengue haemorrhagic fever');
+        $this->assertLessThan($posIcd, $posPrimary, 'Primary Diagnosis (teks bebas) harus tampil sebelum baris Diagnosis ICD-10');
+    }
+
+    /** @test */
+    public function primary_diagnosis_fallback_ke_nama_icd10_kalau_teks_bebas_kosong(): void
+    {
+        $ctx = $this->buatKunjunganDenganSoapLengkap();
+        SoapNoteModel::where('kunjungan_id', $ctx['kunjungan']->id)->update([
+            'a_primary_diagnosis' => null,
+            'icd_codes' => [['kode' => 'J06.9', 'nama' => 'ISPA dari ICD', 'is_primary' => true]],
+        ]);
+
+        $surat = app(SuratKeteranganService::class)->simpanResumeMedis(
+            $ctx['kunjungan'], ['dokter_id' => $ctx['dokter']->id, 'bahasa' => 'id'], $ctx['dokterUser']->id
+        );
+
+        $html = $this->renderHtml($surat);
+
+        $this->assertStringContainsString('ISPA dari ICD', $html);
     }
 }

@@ -207,6 +207,15 @@
 <div class="field-value">{!! $teks($d['o_supporting_exam_snapshot']) !!}</div>
 @endif
 
+{{-- Tindakan (dulu section "Action" terpisah) digabung ke Objective atas
+     permintaan user -- judul section-nya dibuang, datanya tetap tampil. --}}
+@if(!empty($d['tindakan_snapshot']))
+<span class="field-label">{{ $L['action'] }}</span>
+@foreach($d['tindakan_snapshot'] as $t)
+<div class="field-value">- {{ $t['nama'] }} @if($t['jumlah'] > 1) ({{ $t['jumlah'] }}x) @endif</div>
+@endforeach
+@endif
+
 <span class="field-label">{{ $L['penunjang'] }}</span>
 @if(!empty($d['penunjang_snapshot']))
 <table class="item-table">
@@ -220,7 +229,12 @@
 
 <div class="section-title">{{ $L['assessment'] }}</div>
 <span class="field-label">{{ $L['primary_diagnosis'] }}</span>
-<div class="field-value">{!! $teks(($diagnosaUtama['nama'] ?? $d['a_primary_diagnosis_snapshot'] ?? null) ?: $L['no_data']) !!}</div>
+{{-- Teks bebas yang diinput dokter di field "Primary Diagnosis" didahulukan
+     -- sebelumnya nama ICD-10 yang dipilih dari daftar (diagnosaUtama)
+     menutupi teks ini walau dokter sudah mengetik diagnosis utama secara
+     naratif; ICD-10 tetap tampil lengkap di baris "Diagnosis ICD-10" di
+     bawah, jadi tidak hilang, cuma tidak lagi menimpa field ini. --}}
+<div class="field-value">{!! $teks(($d['a_primary_diagnosis_snapshot'] ?? null) ?: ($diagnosaUtama['nama'] ?? null) ?: $L['no_data']) !!}</div>
 
 @if(!empty($d['a_differential_diagnosis_snapshot']))
 <span class="field-label">{{ $L['differential_diagnosis'] }}</span>
@@ -238,15 +252,6 @@
         <br>{{ $dx['kode'] }} - {{ $dx['nama'] }}
     @endforeach
 </div>
-
-<div class="section-title">{{ $L['action'] }}</div>
-@if(!empty($d['tindakan_snapshot']))
-    @foreach($d['tindakan_snapshot'] as $t)
-    <div class="field-value">- {{ $t['nama'] }} @if($t['jumlah'] > 1) ({{ $t['jumlah'] }}x) @endif</div>
-    @endforeach
-@else
-<div class="field-value empty">{{ $L['no_data'] }}</div>
-@endif
 
 <div class="section-title">{{ $L['medication'] }}</div>
 @if(!empty($d['resep_snapshot']))
