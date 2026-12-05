@@ -431,7 +431,13 @@ class TagihanPasien extends Component
         ]);
 
         // Sinkronkan tampilan input dgn nilai yg benar2 tersimpan (hasil round).
-        $this->editQty[$itemId] = (string) $qty;
+        // number_format() -- bukan (string) $qty: $qty di sini float PHP
+        // mentah hasil round(), (string) 2.0 menghasilkan "2" (desimal
+        // hilang), beda dgn (string) $item->qty di tempat lain yg memang
+        // sudah lewat cast Eloquent 'decimal:2' sehingga selalu "2.00".
+        // Sebelumnya bikin baris yg baru diedit tampil tanpa koma (mis.
+        // "2" bukan "2,00") sampai halaman dimuat ulang.
+        $this->editQty[$itemId] = number_format($qty, 2, '.', '');
 
         $this->invoiceService->recalcTotal($item->billing);
         unset($this->invoice);

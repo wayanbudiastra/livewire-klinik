@@ -144,6 +144,26 @@ class BhpKasirTest extends TestCase
     }
 
     /** @test */
+    public function ubah_qty_menampilkan_kembali_dua_desimal_di_state_ui(): void
+    {
+        // Bug nyata: updateQtyItem() menyinkronkan editQty[$itemId] dgn
+        // (string) $qty -- $qty di situ float PHP murni hasil round(),
+        // BUKAN $item->qty yg sudah lewat cast Eloquent 'decimal:2'. (string)
+        // 2.0 = "2", bukan "2.00", jadi kolom qty di tabel billing langsung
+        // tampil tanpa koma desimal setelah diedit (mis. input qty "2" dari
+        // bilangan bulat), beda dgn baris lain yg qty-nya belum diedit sama
+        // sekali (masih "1,00" dari load pertama). Baru kembali benar kalau
+        // halaman dimuat ulang (fetchTagihan() membaca ulang dari $item->qty
+        // yg kena cast).
+        $c = $this->buka()->call('addBhpItem', $this->bhp->id, 2);
+        $item = InvoiceItem::where('nama_item', 'Kasa Steril Uji')->firstOrFail();
+
+        $c->set("editQty.{$item->id}", '4')->call('updateQtyItem', $item->id);
+
+        $this->assertSame('4.00', $c->get("editQty.{$item->id}"), 'State UI harus 2 desimal spt format tampilan lainnya');
+    }
+
+    /** @test */
     public function stok_dipotong_saat_lunas_dengan_mutasi_dan_jurnal_hpp_tanpa_dobel(): void
     {
         $c = $this->buka()->call('addBhpItem', $this->bhp->id, 3);
