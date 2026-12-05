@@ -58,6 +58,16 @@ Permintaan user: resep yang **sudah dikonfirmasi** (stok sudah terpotong, sudah 
 - Dicatat ke activity log (`activity('resep')`, aksi `batalkan_konfirmasi_resep`, `sumber_pembatalan`).
 - Test baru (4): tampil di daftar terkonfirmasi (dan hilang dari menunggu), batalkan berhasil mengembalikan stok dan menghapus item dari tagihan, ditolak saat billing lunas, user tanpa permission ditolak. Total `ResepKasirTest` 20/20 lulus.
 
+### Perbaikan: resep dari modul Pemeriksaan (dokter) juga bisa dikelola dari kasir (5 Desember 2026)
+
+Permintaan user: setelah fitur edit/hapus/batalkan-konfirmasi di atas dicoba, user juga meminta resep yang diinput **dokter** dari modul Pemeriksaan (`sumber_input = 'pemeriksaan'`) bisa dikelola dari kasir dengan cara yang sama -- sebelumnya kedua computed (`resepMenungguItems`, `resepTerkonfirmasiList`) sengaja dibatasi hanya `sumber_input = 'kasir'`.
+
+- Filter `sumber_input = 'kasir'` DIHAPUS dari `resepMenungguItems()` dan `resepTerkonfirmasiList()` -- sekarang menampilkan resep non-racikan APAPUN sumbernya (kasir maupun pemeriksaan) untuk kunjungan yang sedang dibuka.
+- **Racikan tetap sepenuhnya dikecualikan**, konsisten dengan keputusan hold racikan di kasir ([[resep-kasir-racikan-hold]]): resep yang mengandung racikan (baik racikan murni maupun campuran dengan item biasa) TIDAK ditampilkan sama sekali di kedua seksi ini, dengan `whereDoesntHave('racikan')` di level query DAN guard ulang di server (`$resep->racikan->isNotEmpty()`) di setiap method aksi (`openEditResepItem`, `saveEditResepItem`, `hapusItemResepMenunggu`, `batalkanKonfirmasiResepKasir`) -- bukan cuma disembunyikan di daftar, supaya ID item/resep racikan tidak bisa "disusupi" langsung lewat `wire:click` yang dimodifikasi di browser.
+- Resep racikan tetap sepenuhnya dikelola lewat menu Farmasi (`ResepFarmasi.php`), tidak berubah.
+- Permission tidak berubah: `resep.kasir.create` (edit/hapus saat menunggu), `resep.kasir.confirm` (batalkan konfirmasi) -- yang berubah hanya cakupan resep yang TERLIHAT, bukan hak aksesnya.
+- Test baru (3): resep dari Pemeriksaan tampil & bisa diedit/dihapus saat menunggu, resep dari Pemeriksaan yang sudah terkonfirmasi tampil & bisa dibatalkan, resep berisi racikan tidak tampil di manapun dan ditolak server walau ID dipaksa langsung. Total `ResepKasirTest` 23/23 lulus.
+
 ---
 
 ## 1. Ringkasan Eksekutif

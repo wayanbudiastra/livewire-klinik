@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Kasir\TagihanPasien;
+use App\Models\BahanRacikan;
 use App\Models\Barang;
 use App\Models\Dokter;
 use App\Models\Invoice;
@@ -11,6 +12,7 @@ use App\Models\ItemResep;
 use App\Models\Kunjungan;
 use App\Models\Pasien;
 use App\Models\Poli;
+use App\Models\Racikan;
 use App\Models\Resep;
 use App\Models\SesiKas;
 use App\Models\User;
@@ -560,5 +562,110 @@ class ResepKasirTest extends TestCase
 
         $this->assertTrue($resep->fresh()->is_locked, 'User tanpa resep.kasir.confirm tidak boleh bisa membatalkan konfirmasi');
         $this->assertSame(18, (int) $this->obat->fresh()->stok);
+    }
+
+    // ── Resep dari modul Pemeriksaan (dokter) juga bisa dikelola dari kasir ──
+    // (permintaan user 2026-12-05: tidak perlu bolak-balik ke menu Farmasi,
+    // berlaku utk resep sumber_input='pemeriksaan', BUKAN cuma 'kasir')
+
+    private function buatResepDariDokter(array $items): Resep
+    {
+        $resep = Resep::create([
+            'kunjungan_id' => $this->kunjungan->id,
+            'dokter_id' => $this->kunjungan->dokter_id,
+            'status' => 'menunggu',
+            'sumber_input' => 'pemeriksaan',
+            'input_oleh' => $this->kunjungan->dokter->user_id,
+            'input_at' => now(),
+        ]);
+
+        foreach ($items as $item) {
+            ItemResep::create([
+                'resep_id' => $resep->id,
+                'barang_id' => $item['barang_id'],
+                'jumlah' => $item['jumlah'],
+                'aturan_pakai' => $item['aturan_pakai'],
+            ]);
+        }
+
+        return $resep;
+    }
+
+    public function test_resep_dari_pemeriksaan_dokter_tampil_di_resep_menunggu_items_dan_bisa_diedit_dihapus(): void
+    {
+        $resep = $this->buatResepDariDokter([
+            ['barang_id' => $this->obat->id, 'jumlah' => 3, 'aturan_pakai' => '3 x 1 sesudah makan'],
+        ]);
+        $item = ItemResep::where('resep_id', $resep->id)->firstOrFail();
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $list = $component->get('resepMenungguItems');
+        $this->assertCount(1, $list);
+        $this->assertSame($item->id, $list[0]['id']);
+
+        $component->call('openEditResepItem', $item->id);
+        $component->assertSet('editResepJumlah', '3');
+        $component->set('editResepJumlah', '5');
+        $component->set('editResepSigna', '2 x 1');
+        $component->call('saveEditResepItem');
+        $this->assertSame(5, (int) $item->fresh()->jumlah);
+
+        $component->call('hapusItemResepMenunggu', $item->id);
+        $this->assertDatabaseMissing('item_resep', ['id' => $item->id]);
+    }
+
+    public function test_resep_dari_pemeriksaan_dokter_yang_sudah_dikonfirmasi_tampil_dan_bisa_dibatalkan(): void
+    {
+        $resep = $this->buatResepDariDokter([
+            ['barang_id' => $this->obat->id, 'jumlah' => 2, 'aturan_pakai' => '3 x 1'],
+        ]);
+        app(ResepKonfirmasiService::class)->konfirmasi($resep->id, $this->staff->id, 'farmasi');
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $terkonfirmasi = $component->get('resepTerkonfirmasiList');
+        $this->assertCount(1, $terkonfirmasi);
+        $this->assertSame($resep->id, $terkonfirmasi[0]['id']);
+
+        $component->call('batalkanKonfirmasiResepKasir', $resep->id);
+
+        $this->assertFalse($resep->fresh()->is_locked);
+        $this->assertSame(20, (int) $this->obat->fresh()->stok, 'Stok harus kembali penuh');
+        $this->assertCount(1, $component->get('resepMenungguItems'), 'Setelah dibatalkan, pindah ke daftar menunggu');
+    }
+
+    public function test_resep_berisi_racikan_tidak_tampil_di_manapun_dan_ditolak_server_walau_dipaksa_lewat_id(): void
+    {
+        $resep = $this->buatResepDariDokter([
+            ['barang_id' => $this->obat->id, 'jumlah' => 2, 'aturan_pakai' => '3 x 1'],
+        ]);
+        $bahan = Barang::create([
+            'kode' => 'OBR'.rand(1000, 9999), 'nama' => 'Bahan Racikan Uji', 'jenis' => 'obat',
+            'satuan' => 'gram', 'stok' => 50, 'harga_pokok' => 100, 'harga_jual' => 200, 'is_active' => true,
+        ]);
+        $racikan = Racikan::create(['resep_id' => $resep->id, 'nama_racikan' => 'Puyer Uji', 'jumlah_sediaan' => 10]);
+        BahanRacikan::create(['racikan_id' => $racikan->id, 'barang_id' => $bahan->id, 'jumlah' => 15, 'satuan' => 'gram']);
+
+        $item = ItemResep::where('resep_id', $resep->id)->firstOrFail();
+
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+
+        // Tidak tampil di daftar menunggu sama sekali (resep campuran item + racikan dikecualikan SELURUHNYA).
+        $this->assertCount(0, $component->get('resepMenungguItems'));
+
+        // Server menolak walau ID item dikirim langsung (bukan cuma disembunyikan di UI).
+        $component->call('openEditResepItem', $item->id);
+        $this->assertNull($component->get('editResepItemId'));
+
+        $component->call('hapusItemResepMenunggu', $item->id);
+        $this->assertDatabaseHas('item_resep', ['id' => $item->id]);
+
+        // Setelah dikonfirmasi lewat Farmasi, juga tidak tampil & tidak bisa dibatalkan dari kasir.
+        app(ResepKonfirmasiService::class)->konfirmasi($resep->id, $this->staff->id, 'farmasi');
+        unset($component);
+        $component = Livewire::test(TagihanPasien::class)->call('selectKunjungan', $this->kunjungan->id);
+        $this->assertCount(0, $component->get('resepTerkonfirmasiList'));
+
+        $component->call('batalkanKonfirmasiResepKasir', $resep->id);
+        $this->assertTrue($resep->fresh()->is_locked, 'Resep racikan tidak boleh bisa dibatalkan dari kasir');
     }
 }

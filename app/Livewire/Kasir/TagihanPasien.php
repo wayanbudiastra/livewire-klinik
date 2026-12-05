@@ -185,17 +185,12 @@ class TagihanPasien extends Component
      * (draft obat baru yang belum disimpan) di tab Resep, supaya kasir bisa
      * mengedit qty/signa atau menghapusnya sebelum konfirmasi.
      *
-     * Hanya resep non-racikan sumber 'kasir' -- resep dari modul Pemeriksaan
-     * (sumber_input='pemeriksaan') dan racikan tetap diedit lewat menu
-     * Farmasi (ResepFarmasi.php), tidak lewat kasir.
-     *
-     * Catatan edge case (bukan bug baru dari fitur ini): ResepKasirService::
-     * simpan() menggabungkan item baru ke RESEP MENUNGGU APAPUN milik
-     * kunjungan ybs, termasuk resep dokter (sumber_input='pemeriksaan') yang
-     * kebetulan masih belum dikonfirmasi. Kalau itu terjadi, item yang baru
-     * diinput kasir ikut tersimpan di resep ber-sumber_input='pemeriksaan',
-     * sehingga TIDAK muncul di sini -- ini sengaja aman (kasir tidak boleh
-     * mengedit resep yang sudah berisi item dokter), bukan dibiarkan longgar.
+     * Mencakup resep sumber 'kasir' MAUPUN 'pemeriksaan' (permintaan user
+     * 2026-12-05: resep dokter juga perlu bisa diedit/dihapus/dibatalkan
+     * dari kasir, supaya tidak perlu bolak-balik ke menu Farmasi) -- TAPI
+     * resep yang mengandung racikan TETAP DIKECUALIKAN SELURUHNYA (bukan
+     * cuma baris racikannya), konsisten dgn keputusan hold racikan di kasir:
+     * racikan hanya dikelola lewat menu Farmasi (ResepFarmasi.php).
      */
     #[Computed]
     public function resepMenungguItems(): array
@@ -207,8 +202,8 @@ class TagihanPasien extends Component
         return ItemResep::query()
             ->whereHas('resep', function ($q) {
                 $q->where('kunjungan_id', $this->kunjunganId)
-                    ->where('sumber_input', 'kasir')
-                    ->menunggu();
+                    ->menunggu()
+                    ->whereDoesntHave('racikan');
             })
             ->with('barang:id,nama,satuan,stok')
             ->orderBy('id')
@@ -225,10 +220,14 @@ class TagihanPasien extends Component
     }
 
     /**
-     * Resep sumber 'kasir' yang SUDAH dikonfirmasi (is_locked=true) milik
-     * kunjungan ini -- ditampilkan supaya kasir bisa langsung membatalkan
-     * konfirmasinya (kembalikan stok, buka kunci, hilang dari Rincian
-     * Tagihan begitu invoice di-refresh) tanpa harus pindah ke menu Farmasi.
+     * Resep yang SUDAH dikonfirmasi (is_locked=true) milik kunjungan ini --
+     * ditampilkan supaya kasir bisa langsung membatalkan konfirmasinya
+     * (kembalikan stok, buka kunci, hilang dari Rincian Tagihan begitu
+     * invoice di-refresh) tanpa harus pindah ke menu Farmasi.
+     *
+     * Mencakup resep sumber 'kasir' MAUPUN 'pemeriksaan' (lihat catatan di
+     * resepMenungguItems() di atas) -- resep yang mengandung racikan TETAP
+     * DIKECUALIKAN seluruhnya, batalkan racikan hanya lewat Farmasi.
      *
      * Dikelompokkan per resep (bukan per item) karena pembatalan konfirmasi
      * berlaku untuk satu resep sekaligus (lihat ResepKonfirmasiService::
@@ -243,8 +242,8 @@ class TagihanPasien extends Component
 
         return Resep::query()
             ->where('kunjungan_id', $this->kunjunganId)
-            ->where('sumber_input', 'kasir')
             ->where('is_locked', true)
+            ->whereDoesntHave('racikan')
             ->with('itemResep.barang:id,nama,satuan')
             ->orderBy('id')
             ->get()
@@ -1014,10 +1013,10 @@ class TagihanPasien extends Component
         $this->authorize('billing.edit');
         $this->authorize('resep.kasir.create');
 
-        $item = ItemResep::with('resep')->find($itemId);
+        $item = ItemResep::with('resep.racikan')->find($itemId);
         if (! $item || $item->resep?->is_locked
-            || $item->resep?->sumber_input !== 'kasir'
-            || $item->resep?->kunjungan_id !== $this->kunjunganId) {
+            || $item->resep?->kunjungan_id !== $this->kunjunganId
+            || $item->resep?->racikan->isNotEmpty()) {
             return;
         }
 
@@ -1045,14 +1044,14 @@ class TagihanPasien extends Component
             'editResepSigna.required' => 'Aturan pakai wajib diisi.',
         ]);
 
-        // is_locked, sumber_input, dan kunjungan_id WAJIB dicek ulang di sini
+        // is_locked, racikan, dan kunjungan_id WAJIB dicek ulang di sini
         // (bukan cuma saat openEditResepItem) -- antara form dibuka dan
         // disimpan, apoteker lain bisa saja sudah mengonfirmasi resep ini
         // dari menu Farmasi, yang sudah memotong stok sesuai jumlah LAMA.
-        $item = ItemResep::with('resep', 'barang')->find($this->editResepItemId);
+        $item = ItemResep::with('resep.racikan', 'barang')->find($this->editResepItemId);
         if (! $item || $item->resep?->is_locked
-            || $item->resep?->sumber_input !== 'kasir'
-            || $item->resep?->kunjungan_id !== $this->kunjunganId) {
+            || $item->resep?->kunjungan_id !== $this->kunjunganId
+            || $item->resep?->racikan->isNotEmpty()) {
             $this->editResepItemId = null;
             $this->dispatch('notify', type: 'error', message: 'Resep ini sudah dikonfirmasi apoteker dan tidak dapat diubah lagi.');
             unset($this->resepMenungguItems);
@@ -1095,10 +1094,10 @@ class TagihanPasien extends Component
         $this->authorize('billing.edit');
         $this->authorize('resep.kasir.create');
 
-        $item = ItemResep::with('resep')->find($itemId);
+        $item = ItemResep::with('resep.racikan')->find($itemId);
         if (! $item || $item->resep?->is_locked
-            || $item->resep?->sumber_input !== 'kasir'
-            || $item->resep?->kunjungan_id !== $this->kunjunganId) {
+            || $item->resep?->kunjungan_id !== $this->kunjunganId
+            || $item->resep?->racikan->isNotEmpty()) {
             unset($this->resepMenungguItems);
 
             return;
@@ -1137,12 +1136,17 @@ class TagihanPasien extends Component
     }
 
     /**
-     * Batalkan konfirmasi resep kasir langsung dari panel billing, tanpa
-     * harus pindah ke menu Farmasi (permintaan user). Stok dikembalikan,
-     * resep dibuka kuncinya (kembali status 'menunggu' -- bisa langsung
-     * diedit lagi di seksi "Resep Tersimpan (Menunggu...)"), dan invoice
-     * di-refresh supaya baris obatnya hilang dari Rincian Tagihan (sesuai
-     * InvoiceService::buildItems() yang hanya mengambil resep is_locked=true).
+     * Batalkan konfirmasi resep langsung dari panel billing, tanpa harus
+     * pindah ke menu Farmasi (permintaan user). Berlaku utk resep sumber
+     * 'kasir' MAUPUN 'pemeriksaan' (diperluas 2026-12-05 atas permintaan
+     * user -- awalnya cuma 'kasir') -- TAPI resep berisi racikan tetap
+     * ditolak di sini, racikan hanya dibatalkan lewat menu Farmasi.
+     *
+     * Stok dikembalikan, resep dibuka kuncinya (kembali status 'menunggu'
+     * -- bisa langsung diedit lagi di seksi "Resep Tersimpan (Menunggu...)"),
+     * dan invoice di-refresh supaya baris obatnya hilang dari Rincian
+     * Tagihan (sesuai InvoiceService::buildItems() yang hanya mengambil
+     * resep is_locked=true).
      *
      * Pakai permission resep.kasir.confirm yang sama dengan konfirmasi --
      * ini kebalikan dari aksi itu, wajar dibatasi ke hak yang sama
@@ -1153,9 +1157,15 @@ class TagihanPasien extends Component
         $this->authorize('billing.edit');
         $this->authorize('resep.kasir.confirm');
 
-        $resep = Resep::find($resepId);
-        if (! $resep || $resep->kunjungan_id !== $this->kunjunganId || $resep->sumber_input !== 'kasir') {
+        $resep = Resep::with('racikan')->find($resepId);
+        if (! $resep || $resep->kunjungan_id !== $this->kunjunganId) {
             $this->dispatch('notify', type: 'error', message: 'Resep tidak ditemukan.');
+
+            return;
+        }
+
+        if ($resep->racikan->isNotEmpty()) {
+            $this->dispatch('notify', type: 'error', message: 'Resep berisi racikan -- batalkan konfirmasi lewat menu Farmasi.');
 
             return;
         }
