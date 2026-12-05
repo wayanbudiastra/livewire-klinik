@@ -210,7 +210,7 @@
 {{-- Tindakan (dulu section "Action" terpisah) digabung ke Objective atas
      permintaan user -- judul section-nya dibuang, datanya tetap tampil. --}}
 @if(!empty($d['tindakan_snapshot']))
-<span class="field-label">{{ $L['action'] }}</span>
+{{-- <span class="field-label">{{ $L['action'] }}</span> --}}
 @foreach($d['tindakan_snapshot'] as $t)
 <div class="field-value">- {{ $t['nama'] }} @if($t['jumlah'] > 1) ({{ $t['jumlah'] }}x) @endif</div>
 @endforeach
