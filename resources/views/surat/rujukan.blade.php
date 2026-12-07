@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="{{ ($surat->data['bahasa'] ?? 'id') === 'en' ? 'en' : 'id' }}">
 <head>
 <meta charset="UTF-8">
 <style>
@@ -19,38 +19,56 @@
 </style>
 </head>
 <body>
+@php
+    $bahasa = ($surat->data['bahasa'] ?? 'id') === 'en' ? 'en' : 'id';
+    $L = $bahasa === 'en' ? [
+        'title' => 'Letter of Referral', 'opening' => 'The undersigned refers the following patient:',
+        'referral_destination' => 'Referral Destination', 'facility' => 'Facility/Hospital',
+        'referred_doctor' => 'Referred Doctor', 'diagnosis' => 'Diagnosis', 'primary' => 'Primary',
+        'indication' => 'Indication / Reason for Referral',
+        'supporting_history' => 'Supporting Examination History',
+        'closing' => 'We thank you for your attention and cooperation, Doctor.',
+    ] : [
+        'title' => 'Surat Rujukan', 'opening' => 'Yang bertanda tangan di bawah ini merujuk pasien:',
+        'referral_destination' => 'Tujuan Rujukan', 'facility' => 'Fasilitas/RS',
+        'referred_doctor' => 'Dokter Tujuan', 'diagnosis' => 'Diagnosa', 'primary' => 'Utama',
+        'indication' => 'Indikasi / Alasan Rujukan',
+        'supporting_history' => 'Riwayat Pemeriksaan Penunjang',
+        'closing' => 'Atas perhatian dan kerja sama Bapak/Ibu dokter, kami ucapkan terima kasih.',
+    ];
+@endphp
 @include('surat._kop')
 
 <div class="judul">
-    <h2>Surat Rujukan</h2>
+    <h2>{{ $L['title'] }}</h2>
 </div>
 <div class="nomor">No: {{ $surat->nomor_surat }}</div>
 
-<p>Yang bertanda tangan di bawah ini merujuk pasien:</p>
+<p>{{ $L['opening'] }}</p>
 
 @include('surat._identitas-pasien')
 
 @php $d = $surat->data; @endphp
 
 <div class="section">
-    <div class="section-title">Tujuan Rujukan</div>
+    <div class="section-title">{{ $L['referral_destination'] }}</div>
     <div class="box">
-        <strong>Fasilitas/RS :</strong> {{ $d['tujuan_fasilitas'] }}<br>
+        <strong>{{ $L['facility'] }} :</strong> {{ $d['tujuan_fasilitas'] }}<br>
         @if(!empty($d['tujuan_dokter']))
-        <strong>Dokter Tujuan :</strong> {{ $d['tujuan_dokter'] }}<br>
+        <strong>{{ $L['referred_doctor'] }} :</strong> {{ $d['tujuan_dokter'] }}<br>
         @endif
     </div>
 </div>
 
 @if(!empty($d['diagnosa_snapshot']))
 <div class="section">
-    <div class="section-title">Diagnosa</div>
+    <div class="section-title">{{ $L['diagnosis'] }}</div>
     <table class="diagnosa-table" style="width:100%;">
         @foreach($d['diagnosa_snapshot'] as $dx)
         <tr>
             <td style="width:90px;font-family:monospace;font-weight:bold;">{{ $dx['kode'] }}</td>
             <td>{{ $dx['nama'] }}</td>
-            <td style="width:60px;text-align:right;color:#0a3d62;">{{ $dx['is_primary'] ? 'Utama' : '' }}</td>
+            <td style="width:60px;text-align:right;color:#0a3d62;">{{ $dx['is_primary'] ? $L['primary'] : '' }}</td>
         </tr>
         @endforeach
     </table>
@@ -58,27 +76,27 @@
 @endif
 
 <div class="section">
-    <div class="section-title">Indikasi / Alasan Rujukan</div>
+    <div class="section-title">{{ $L['indication'] }}</div>
     <div class="box" style="line-height:1.6;">{!! nl2br(e($d['indikasi'])) !!}</div>
 </div>
 
 @if(!empty($d['penunjang_snapshot']))
 <div class="section">
-    <div class="section-title">Riwayat Pemeriksaan Penunjang</div>
+    <div class="section-title">{{ $L['supporting_history'] }}</div>
     @foreach($d['penunjang_snapshot'] as $p)
     <div class="penunjang-item">• {{ $p['nama'] }}
-        @if(!empty($p['tanggal'])) ({{ \Carbon\Carbon::parse($p['tanggal'])->translatedFormat('d M Y') }})@endif
+        @if(!empty($p['tanggal'])) ({{ \Carbon\Carbon::parse($p['tanggal'])->locale($bahasa)->translatedFormat('d M Y') }})@endif
     </div>
     @endforeach
 </div>
 @endif
 
-<p>Atas perhatian dan kerja sama Bapak/Ibu dokter, kami ucapkan terima kasih.</p>
+<p>{{ $L['closing'] }}</p>
 
 @include('surat._ttd-dokter')
 
 <div class="footer">
-    Surat ini diterbitkan oleh sistem EMR — {{ $klinik->nama }} | {{ $surat->nomor_surat }}
+    {{ $bahasa === 'en' ? 'This letter was issued by the EMR System' : 'Surat ini diterbitkan oleh sistem EMR' }} — {{ $klinik->nama }} | {{ $surat->nomor_surat }}
 </div>
 </body>
 </html>

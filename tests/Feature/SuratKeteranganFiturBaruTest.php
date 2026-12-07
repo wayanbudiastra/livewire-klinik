@@ -160,6 +160,101 @@ class SuratKeteranganFiturBaruTest extends TestCase
         $this->assertSame('en', $surat->data['bahasa']);
     }
 
+    /**
+     * Permintaan user (2026-12-07): Surat Rujukan perlu versi Bahasa
+     * Inggris -- sebelumnya satu-satunya tipe surat yang belum punya opsi
+     * bahasa sama sekali (keterangan_sehat, keterangan_sakit, resume_medis
+     * sudah lebih dulu punya).
+     */
+    public function test_rujukan_bisa_dicetak_dalam_bahasa_inggris(): void
+    {
+        $ctx = $this->buatKunjungan();
+
+        Livewire::test(CetakSurat::class, ['kunjunganId' => $ctx['kunjungan']->id])
+            ->call('buka', 'rujukan')
+            ->set('dokterId', $ctx['dokter']->id)
+            ->set('bahasa', 'en')
+            ->set('tujuanFasilitas', 'Sanglah General Hospital')
+            ->set('tujuanDokter', 'dr. Surgeon Specialist')
+            ->set('indikasi', 'Requires further surgical evaluation')
+            ->call('cetak')
+            ->assertOk();
+
+        $surat = SuratKeterangan::where('kunjungan_id', $ctx['kunjungan']->id)->where('tipe', 'rujukan')->first();
+        $this->assertNotNull($surat);
+        $this->assertSame('en', $surat->data['bahasa']);
+
+        $pdf = app(SuratKeteranganService::class)->pdfOutput($surat);
+        $this->assertStringStartsWith('%PDF', $pdf);
+    }
+
+    public function test_rujukan_html_bahasa_inggris_menampilkan_label_terjemahan(): void
+    {
+        $ctx = $this->buatKunjungan();
+
+        $surat = app(SuratKeteranganService::class)->simpanRujukan(
+            $ctx['kunjungan'],
+            [
+                'dokter_id' => $ctx['dokter']->id, 'bahasa' => 'en',
+                'tujuan_fasilitas' => 'Sanglah General Hospital',
+                'tujuan_dokter' => 'dr. Surgeon Specialist',
+                'indikasi' => 'Requires further surgical evaluation',
+            ],
+            $ctx['dokterUser']->id
+        );
+        $surat->loadMissing(['kunjungan.pasien', 'kunjungan.asesmenPerawat', 'kunjungan.soapNote', 'dokter.user']);
+
+        $html = view('surat.rujukan', [
+            'surat' => $surat,
+            'kunjungan' => $surat->kunjungan,
+            'pasien' => $surat->kunjungan->pasien,
+            'dokter' => $surat->dokter,
+            'klinik' => Klinik::profil(),
+            'isCopy' => false,
+        ])->render();
+
+        $this->assertStringContainsString('Letter of Referral', $html);
+        $this->assertStringContainsString('Referral Destination', $html);
+        $this->assertStringContainsString('Facility/Hospital', $html);
+        $this->assertStringContainsString('Referred Doctor', $html);
+        $this->assertStringContainsString('Diagnosis', $html);
+        $this->assertStringContainsString('Indication / Reason for Referral', $html);
+        $this->assertStringContainsString('Sanglah General Hospital', $html);
+        $this->assertStringContainsString('Requires further surgical evaluation', $html);
+        $this->assertStringContainsString('<html lang="en">', $html);
+    }
+
+    public function test_rujukan_html_bahasa_indonesia_default_tidak_berubah(): void
+    {
+        $ctx = $this->buatKunjungan();
+
+        $surat = app(SuratKeteranganService::class)->simpanRujukan(
+            $ctx['kunjungan'],
+            [
+                'dokter_id' => $ctx['dokter']->id,
+                'tujuan_fasilitas' => 'RSUP Sanglah Denpasar',
+                'indikasi' => 'Perlu pemeriksaan lanjutan',
+            ],
+            $ctx['dokterUser']->id
+        );
+        $surat->loadMissing(['kunjungan.pasien', 'kunjungan.asesmenPerawat', 'kunjungan.soapNote', 'dokter.user']);
+
+        $this->assertSame('id', $surat->data['bahasa'], 'Bahasa default tetap id kalau tidak diisi');
+
+        $html = view('surat.rujukan', [
+            'surat' => $surat,
+            'kunjungan' => $surat->kunjungan,
+            'pasien' => $surat->kunjungan->pasien,
+            'dokter' => $surat->dokter,
+            'klinik' => Klinik::profil(),
+            'isCopy' => false,
+        ])->render();
+
+        $this->assertStringContainsString('Surat Rujukan', $html);
+        $this->assertStringContainsString('Tujuan Rujukan', $html);
+        $this->assertStringContainsString('<html lang="id">', $html);
+    }
+
     /** @test */
     public function rujukan_membuat_tujuan_baru_otomatis_dari_combobox(): void
     {

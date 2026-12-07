@@ -15,7 +15,7 @@ class SuratKeteranganService
     private const KOLOM_DATA_PER_TIPE = [
         'keterangan_sehat' => ['keperluan', 'buta_warna', 'bahasa'],
         'keterangan_sakit' => ['tanggal_mulai', 'lama_hari', 'tanggal_selesai', 'tampilkan_diagnosa', 'bahasa'],
-        'rujukan'           => ['tujuan_fasilitas', 'tujuan_dokter', 'indikasi', 'penunjang_snapshot'],
+        'rujukan'           => ['tujuan_fasilitas', 'tujuan_dokter', 'indikasi', 'penunjang_snapshot', 'bahasa'],
         'kontrol'           => ['tanggal_kontrol', 'instruksi'],
         'resume_medis'      => ['bahasa', 'escorted', 'flight', 'recommendation', 'fasilitas_bandara'],
     ];
@@ -216,7 +216,8 @@ class SuratKeteranganService
 
     private function buildDataRujukan(Kunjungan $kunjungan, array $input, ?TujuanRujukan $tujuan): array
     {
-        $soap = $kunjungan->soapNote;
+        $soap   = $kunjungan->soapNote;
+        $bahasa = $input['bahasa'] ?? 'id';
 
         $penunjangSnapshot = [];
         if (!empty($input['sertakan_penunjang'])) {
@@ -236,6 +237,11 @@ class SuratKeteranganService
             'indikasi'           => trim($input['indikasi'] ?? ''),
             'diagnosa_snapshot'  => $soap?->icd_codes ?? [],
             'penunjang_snapshot' => $penunjangSnapshot,
+            // Bahasa dokumen (permintaan user) -- sebelumnya Surat Rujukan
+            // satu-satunya tipe yang belum punya opsi EN, padahal field ini
+            // sudah dikirim $input['bahasa'] dari CetakSurat.php (toggle
+            // UI-nya saja yang belum ditampilkan utk tipe ini).
+            'bahasa'             => in_array($bahasa, ['id', 'en'], true) ? $bahasa : 'id',
         ];
     }
 

@@ -193,6 +193,20 @@
                 </div>
 
                 @elseif($tipe === 'rujukan')
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Bahasa Dokumen <span class="text-red-500">*</span></label>
+                    <div class="flex gap-4">
+                        <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                            <input type="radio" wire:model="bahasa" value="id" class="text-[#0a3d62] focus:ring-[#0a3d62]">
+                            Bahasa Indonesia
+                        </label>
+                        <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                            <input type="radio" wire:model="bahasa" value="en" class="text-[#0a3d62] focus:ring-[#0a3d62]">
+                            English
+                        </label>
+                    </div>
+                    @error('bahasa') <p class="text-xs text-red-500 mt-1">{{ $message }}</p> @enderror
+                </div>
                 <div x-data="{ open: false }">
                     <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Tujuan Fasilitas/RS <span class="text-red-500">*</span></label>
                     <div class="relative">
