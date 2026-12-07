@@ -22,7 +22,8 @@
     $L = $bahasa === 'en' ? [
         'title' => 'Certificate of Health', 'signed_below' => 'The undersigned, physician at',
         'certifies' => 'hereby certifies that:', 'exam_result' => 'Physical Examination Results',
-        'blood_pressure' => 'Blood Pressure', 'heart_rate' => 'Heart Rate', 'temperature' => 'Temperature',
+        'blood_pressure' => 'Blood Pressure', 'heart_rate' => 'Heart Rate', 'resp_rate' => 'Respiratory Rate',
+        'temperature' => 'Temperature', 'spo2' => 'SpO2', 'gds' => 'Blood Glucose',
         'body_weight' => 'Body Weight', 'body_height' => 'Body Height',
         'colour_blindness' => 'Colour Blindness Examination',
         'based_on_exam' => 'Based on the examination conducted on', 'is_in' => 'the above-named is in',
@@ -32,7 +33,8 @@
     ] : [
         'title' => 'Surat Keterangan Sehat', 'signed_below' => 'Yang bertanda tangan di bawah ini, dokter pada',
         'certifies' => 'menerangkan bahwa:', 'exam_result' => 'Hasil Pemeriksaan Fisik',
-        'blood_pressure' => 'Tekanan Darah', 'heart_rate' => 'Nadi', 'temperature' => 'Suhu',
+        'blood_pressure' => 'Tekanan Darah', 'heart_rate' => 'Nadi', 'resp_rate' => 'Frekuensi Napas',
+        'temperature' => 'Suhu', 'spo2' => 'Saturasi O2', 'gds' => 'Gula Darah Sewaktu',
         'body_weight' => 'Berat Badan', 'body_height' => 'Tinggi Badan',
         'colour_blindness' => 'Pemeriksaan Buta Warna',
         'based_on_exam' => 'Berdasarkan hasil pemeriksaan yang dilakukan pada tanggal', 'is_in' => 'yang bersangkutan dalam keadaan',
@@ -64,8 +66,14 @@
             @if($v['nadi'] ?? null)
             <td>{{ $L['heart_rate'] }}: <strong>{{ $v['nadi'] }} x/mnt</strong></td>
             @endif
+            @if($v['frekuensi_napas'] ?? null)
+            <td>{{ $L['resp_rate'] }}: <strong>{{ $v['frekuensi_napas'] }} x/mnt</strong></td>
+            @endif
             @if($v['suhu'] ?? null)
             <td>{{ $L['temperature'] }}: <strong>{{ $v['suhu'] }} °C</strong></td>
+            @endif
+            @if($v['saturasi'] ?? null)
+            <td>{{ $L['spo2'] }}: <strong>{{ $v['saturasi'] }} %</strong></td>
             @endif
         </tr>
         <tr>
@@ -77,6 +85,9 @@
             @endif
             @if($v['bmi'] ?? null)
             <td>IMT/BMI: <strong>{{ $v['bmi'] }}</strong></td>
+            @endif
+            @if($v['gds'] ?? null)
+            <td>{{ $L['gds'] }}: <strong>{{ $v['gds'] }} mg/dL</strong></td>
             @endif
         </tr>
         @if(!empty($surat->data['buta_warna']))

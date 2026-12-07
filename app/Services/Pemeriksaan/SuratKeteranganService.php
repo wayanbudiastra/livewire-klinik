@@ -177,13 +177,21 @@ class SuratKeteranganService
             'keperluan'       => trim($input['keperluan'] ?? ''),
             'buta_warna'      => in_array($butaWarna, ['normal', 'parsial', 'total'], true) ? $butaWarna : null,
             'bahasa'          => in_array($bahasa, ['id', 'en'], true) ? $bahasa : 'id',
+            // RR (frekuensi_napas), SpO2 (saturasi), dan GDS sebelumnya
+            // absen dari snapshot Surat Sehat -- sama seperti bug yang
+            // sudah dibenahi di builder Resume Medis (lihat
+            // buildDataResumeMedis()), builder ini tidak pernah diperbarui
+            // mengikuti field TTV yang sudah ada di asesmen_perawat.
             'vitals_snapshot' => $asesmen ? [
                 'tekanan_darah' => $asesmen->tekanan_darah,
                 'nadi'          => $asesmen->nadi,
+                'frekuensi_napas' => $asesmen->frekuensi_napas,
                 'suhu'          => $asesmen->suhu,
+                'saturasi'      => $asesmen->saturasi,
                 'berat_badan'   => $asesmen->berat_badan,
                 'tinggi_badan'  => $asesmen->tinggi_badan,
                 'bmi'           => $asesmen->bmi,
+                'gds'           => $asesmen->gds,
             ] : null,
         ];
     }

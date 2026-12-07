@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Livewire\Pemeriksaan\CetakSurat;
+use App\Models\AsesmenPerawat;
 use App\Models\Dokter;
+use App\Models\Klinik;
 use App\Models\Kunjungan;
 use App\Models\Pasien;
 use App\Models\SoapNote;
@@ -36,19 +38,19 @@ class SuratKeteranganFiturBaruTest extends TestCase
     private function buatKunjungan(string $status = 'dalam_pemeriksaan'): array
     {
         $dokterUser = User::create([
-            'nama' => 'Dr. Test ' . uniqid(), 'email' => 'dokter-' . uniqid() . '@example.test',
+            'nama' => 'Dr. Test '.uniqid(), 'email' => 'dokter-'.uniqid().'@example.test',
             'password' => Hash::make('password'), 'is_active' => true,
         ]);
         $dokterUser->assignRole('dokter');
         $dokter = Dokter::create(['user_id' => $dokterUser->id]);
 
         $pasien = Pasien::create([
-            'nomor_rm' => 'RM-' . uniqid(), 'nama' => 'Pasien Test', 'tempat_lahir' => 'Denpasar',
+            'nomor_rm' => 'RM-'.uniqid(), 'nama' => 'Pasien Test', 'tempat_lahir' => 'Denpasar',
             'tanggal_lahir' => '1990-01-01', 'jenis_kelamin' => 'L', 'alamat' => 'Jl. Test', 'telepon' => '08123',
         ]);
 
         $kunjungan = Kunjungan::create([
-            'nomor_antrean' => 'A-' . uniqid(), 'pasien_id' => $pasien->id, 'dokter_id' => $dokter->id,
+            'nomor_antrean' => 'A-'.uniqid(), 'pasien_id' => $pasien->id, 'dokter_id' => $dokter->id,
             'status' => $status, 'tanggal' => now(),
         ]);
 
@@ -80,6 +82,64 @@ class SuratKeteranganFiturBaruTest extends TestCase
         $this->assertNotNull($surat);
         $this->assertSame('en', $surat->data['bahasa']);
         $this->assertSame('normal', $surat->data['buta_warna']);
+    }
+
+    /**
+     * Permintaan user (2026-12-07): RR, SpO2, dan GDS tidak muncul sama
+     * sekali di Surat Sehat -- buildDataSehat() cuma mengambil TD/nadi/suhu/
+     * BB/TB/BMI, padahal field itu sudah lengkap di asesmen_perawat (sama
+     * seperti bug yang sudah dibenahi sebelumnya di builder Resume Medis).
+     */
+    public function test_surat_sehat_menyertakan_rr_spo2_dan_gds_lengkap(): void
+    {
+        $ctx = $this->buatKunjungan();
+        AsesmenPerawat::create([
+            'kunjungan_id' => $ctx['kunjungan']->id,
+            'tekanan_darah' => '120/80', 'nadi' => 80, 'frekuensi_napas' => 18,
+            'suhu' => 36.5, 'saturasi' => 98, 'gds' => 95,
+            'berat_badan' => 60, 'tinggi_badan' => 165,
+        ]);
+
+        $surat = app(SuratKeteranganService::class)->simpanSehat(
+            $ctx['kunjungan'], ['dokter_id' => $ctx['dokter']->id, 'bahasa' => 'id'], $ctx['dokterUser']->id
+        );
+
+        $v = $surat->data['vitals_snapshot'];
+        $this->assertEquals(18, $v['frekuensi_napas'], 'RR harus ikut tersimpan di snapshot Surat Sehat');
+        $this->assertEquals(98, $v['saturasi'], 'SpO2 harus ikut tersimpan di snapshot Surat Sehat');
+        $this->assertEquals(95, $v['gds'], 'GDS harus ikut tersimpan di snapshot Surat Sehat');
+
+        $pdf = app(SuratKeteranganService::class)->pdfOutput($surat);
+        $this->assertStringStartsWith('%PDF', $pdf);
+    }
+
+    public function test_surat_sehat_html_menampilkan_rr_spo2_gds(): void
+    {
+        $ctx = $this->buatKunjungan();
+        AsesmenPerawat::create([
+            'kunjungan_id' => $ctx['kunjungan']->id,
+            'tekanan_darah' => '120/80', 'nadi' => 80, 'frekuensi_napas' => 18,
+            'suhu' => 36.5, 'saturasi' => 98, 'gds' => 95,
+            'berat_badan' => 60, 'tinggi_badan' => 165,
+        ]);
+
+        $surat = app(SuratKeteranganService::class)->simpanSehat(
+            $ctx['kunjungan'], ['dokter_id' => $ctx['dokter']->id, 'bahasa' => 'id'], $ctx['dokterUser']->id
+        );
+        $surat->loadMissing(['kunjungan.pasien', 'kunjungan.asesmenPerawat', 'kunjungan.soapNote', 'dokter.user']);
+
+        $html = view('surat.keterangan-sehat', [
+            'surat' => $surat,
+            'kunjungan' => $surat->kunjungan,
+            'pasien' => $surat->kunjungan->pasien,
+            'dokter' => $surat->dokter,
+            'klinik' => Klinik::profil(),
+            'isCopy' => false,
+        ])->render();
+
+        $this->assertStringContainsString('18 x/mnt', $html, 'RR harus tampil di HTML Surat Sehat');
+        $this->assertStringContainsString('98.0 %', $html, 'SpO2 harus tampil di HTML Surat Sehat');
+        $this->assertStringContainsString('95.00 mg/dL', $html, 'GDS harus tampil di HTML Surat Sehat');
     }
 
     /** @test */
@@ -199,7 +259,7 @@ class SuratKeteranganFiturBaruTest extends TestCase
         ], $ctx['dokterUser']->id);
 
         $perawatUser = User::create([
-            'nama' => 'Perawat Test ' . uniqid(), 'email' => 'perawat-' . uniqid() . '@example.test',
+            'nama' => 'Perawat Test '.uniqid(), 'email' => 'perawat-'.uniqid().'@example.test',
             'password' => Hash::make('password'), 'is_active' => true,
         ]);
         $perawatUser->assignRole('perawat');
