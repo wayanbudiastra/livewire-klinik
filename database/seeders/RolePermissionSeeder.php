@@ -84,6 +84,13 @@ class RolePermissionSeeder extends Seeder
             // persis dengan soap.revisi, eksklusif dokter.
             'surat.revisi',
 
+            // Form Persetujuan/Penolakan Tindakan Medis (informed consent) --
+            // lihat prd/persetujuan_tindakan_medis.md. Pola permission identik
+            // surat.cetak/surat.revisi: dokter & perawat bisa membuat/mencetak,
+            // hanya dokter yang bisa merevisi isi medis yang sudah tercatat.
+            'persetujuan_tindakan.buat',
+            'persetujuan_tindakan.revisi',
+
             // Permission khusus untuk membatalkan billing/tagihan
             'billing.cancel',
 
@@ -139,6 +146,7 @@ class RolePermissionSeeder extends Seeder
                 'penunjang.create', 'penunjang.view',
                 'peralatan.pakai',
                 'surat.cetak',
+                'persetujuan_tindakan.buat', 'persetujuan_tindakan.revisi',
             ],
             'perawat' => [
                 'pasien.view', 'pasien.create', 'pasien.edit',
@@ -150,6 +158,7 @@ class RolePermissionSeeder extends Seeder
                 'billing.view', 'billing.create', 'billing.edit',
                 'pembayaran.view', 'pembayaran.create',
                 'surat.cetak',
+                'persetujuan_tindakan.buat',
             ],
             'kasir' => [
                 'resep.kasir.create',
