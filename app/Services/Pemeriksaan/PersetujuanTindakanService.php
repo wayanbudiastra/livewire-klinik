@@ -5,6 +5,7 @@ namespace App\Services\Pemeriksaan;
 use App\Models\Klinik;
 use App\Models\Kunjungan;
 use App\Models\PersetujuanTindakan;
+use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\DB;
 
@@ -203,6 +204,44 @@ class PersetujuanTindakanService
             'tanggal_lahir' => $pasien?->tanggal_lahir?->toDateString(),
             'jenis_kelamin' => $pasien?->jenis_kelamin,
         ];
+    }
+
+    /**
+     * Revisi dokumen yang sudah tersimpan (PRD §5.3) -- nomor_dokumen,
+     * dibuat_oleh, dibuat_pada, dicetak_pertama_pada, jumlah_cetak TIDAK
+     * berubah (identitas dokumen & riwayat cetak asli dipertahankan).
+     * Seluruh isi `data` ditimpa dengan hasil validasi ulang (beda dari
+     * SuratKeteranganService::editSurat() yang cuma menimpa sebagian kolom
+     * -- di sini field-nya memang satu kesatuan dokumen consent, bukan
+     * campuran snapshot+input seperti Rujukan/Resume Medis).
+     *
+     * Otorisasi (dokter-only, wajib alasan) dicek di Livewire component,
+     * bukan di sini -- pola sama persis SuratKeteranganService::editSurat().
+     */
+    public function editDokumen(PersetujuanTindakan $dokumen, array $input, int $userId, string $alasan): PersetujuanTindakan
+    {
+        $kunjungan = $dokumen->kunjungan;
+        $lama = $dokumen->data;
+
+        $dataBaru = $this->buildData($kunjungan, $input);
+
+        $dokumen->update([
+            'dokter_id' => (int) $input['dokter_id'],
+            'status' => $dataBaru['status'],
+            'data' => $dataBaru,
+            'revised_at' => now(),
+            'revised_by' => $userId,
+            'revision_count' => $dokumen->revision_count + 1,
+            'revision_reason' => $alasan,
+        ]);
+
+        activity('persetujuan_tindakan')
+            ->performedOn($dokumen)
+            ->causedBy(User::find($userId))
+            ->withProperties(['sebelum' => $lama, 'sesudah' => $dataBaru, 'alasan' => $alasan])
+            ->log('Dokumen Persetujuan Tindakan direvisi');
+
+        return $dokumen->fresh();
     }
 
     /**

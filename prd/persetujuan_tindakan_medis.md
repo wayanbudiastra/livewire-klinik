@@ -5,7 +5,7 @@
 |:-----|:-------|
 | **Versi** | 1.0.0 |
 | **Tanggal** | 8 Desember 2026 |
-| **Status** | Fase 1 selesai diimplementasi — lihat catatan status di bawah |
+| **Status** | Fase 1–4 selesai diimplementasi — lihat catatan status di bawah. Belum dicek manual di browser (visual). |
 | **Depends On** | `pemeriksaan_soap.md` (SOAP Note & diagnosa ICD-10) · `cetak_surat_pemeriksaan.md` (pola cetak surat legal yang sudah ada, acuan utama PRD ini) |
 | **Tech Stack** | Laravel 12 · Livewire 3 · `barryvdh/laravel-dompdf` (sudah terpasang, tidak ada dependency baru) |
 | **Dokumen referensi fisik** | `FORM PERSETUJUAN TINDAKAN.pdf` dan `FORM PENOLAKAN TINDAKAN.pdf` (form kertas Ungasan Medical yang dilampirkan user) |
@@ -35,6 +35,21 @@ Fase 2 (Template PDF, lihat §13) sudah diimplementasikan dengan cakupan:
 - PDF diverifikasi dengan generate sungguhan (lewat Tinker ke `emr_test`, data dihapus lagi setelahnya) — valid (`%PDF-1.7`, ~880KB). Tidak ada tool render-ke-gambar di lingkungan pengembangan ini untuk verifikasi visual tata letak; perlu dicek manual di browser/PDF viewer sebelum dianggap final secara visual.
 
 Livewire component, tombol di header Medical Notes, modal form, riwayat dokumen, dan mekanisme revisi menyusul di Fase 3–4 — belum dikerjakan, belum ada apa pun yang terlihat di aplikasi (fitur ini belum bisa diakses dari UI sama sekali sampai Fase 3 selesai).
+
+### Status implementasi Fase 3 & 4 (8 Desember 2026)
+
+Fase 3 (UI & Trigger) dan Fase 4 (Revisi & Unduh Ulang) dikerjakan sekaligus atas permintaan user, dengan cakupan:
+
+- `App\Livewire\Pemeriksaan\PersetujuanTindakan.php` — mirror struktur `CetakSurat.php`: `buka()` (reset form, isi default dokter & pemberi informasi dari kunjungan), `simpan()` (validasi presentasi + panggil service `simpan()`, **tanpa** unduh PDF sesuai §4.9), `updatedHubunganDenganPasien()` (auto-salin identitas pasien kunjungan saat hubungan "Sendiri" dipilih, sesuai §6.4), `mulaiEdit()`/`konfirmasiRevisi()`/`batalPromptRevisi()`/`simpanRevisi()` (pola revisi identik `CetakSurat`, dokter-only + wajib alasan). Computed `kunjungan()`, `dokterList()`, `riwayatDokumen()`.
+- **Keputusan desain berbeda dari rencana awal §8.4**: tombol "Cetak" di baris Riwayat **tidak** memanggil method Livewire — dipindah jadi `<a href>` ke route `GET /pemeriksaan/persetujuan-tindakan/{id}/unduh` (route baru di `routes/web.php`, middleware `permission:persetujuan_tindakan.buat`, pola identik `pemeriksaan.surat.unduh`). Alasan: supaya PDF bisa dibuka di tab baru tanpa membebani state Livewire komponen, konsisten dengan "Unduh Ulang" di Surat Keterangan (dikonfirmasi user saat implementasi).
+- `resources/views/livewire/pemeriksaan/persetujuan-tindakan.blade.php` — tombol pemicu, modal form lengkap (checklist 10 baris dengan checkbox+textarea, radio status, field identitas pemberi & pasien tindakan, field pasien tindakan terkunci/readonly saat hubungan "Sendiri"), prompt alasan revisi, daftar Riwayat Dokumen (badge status, status cetak "Belum Dicetak"/"Dicetak Nx", badge revisi, tombol Edit & link Cetak).
+- `PersetujuanTindakanService::editDokumen()` — revisi dokumen: `nomor_dokumen`/`dibuat_oleh`/`dibuat_pada`/`dicetak_pertama_pada`/`jumlah_cetak` **tidak berubah**, validasi ulang penuh lewat `buildData()` yang sama (beda dari `SuratKeteranganService::editSurat()` yang cuma menimpa sebagian kolom — di sini seluruh `data` memang satu kesatuan dokumen consent). Dicatat ke `activity('persetujuan_tindakan')` dengan properti `sebelum`/`sesudah`/`alasan`.
+- Komponen dipasang di header Medical Notes (`detail-pemeriksaan.blade.php`), sejajar `<livewire:pemeriksaan.cetak-surat>`, dengan kondisi status kunjungan yang sama (`dalam_pemeriksaan`/`selesai`) — dikonfirmasi user bahwa tombol harus bisa muncul sebelum dokter menyimpan SOAP Note sama sekali (konsisten dengan §4.5, tombol tidak menunggu `soapNote->is_final`).
+- Test baru (14) di `tests/Feature/PersetujuanTindakanLivewireTest.php`: `buka()` mengisi default, simpan berhasil tanpa unduh PDF, validasi dasar (dokter/status/checklist via pesan `DomainException` dari service), otorisasi (`persetujuan_tindakan.buat` untuk simpan, perawat dengan permission bisa simpan), auto-salin identitas saat hubungan "Sendiri", unduh via route (mencatat `jumlah_cetak`/`dicetak_pertama_pada`, ditolak tanpa permission), revisi penuh (nomor/tanggal asli tetap, `activity_log` tercatat, jumlah_cetak tidak ikut berubah saat revisi, wajib alasan, perawat tanpa `persetujuan_tindakan.revisi` ditolak meski punya `.buat`). Total `PersetujuanTindakanTest` + `PersetujuanTindakanLivewireTest` 41/41 lulus.
+- End-to-end diverifikasi lewat `Livewire::test()` + pemanggilan service `cetak()` sungguhan ke `emr_test` (data dihapus lagi setelahnya): simpan → `dicetak_pertama_pada` tetap `NULL` → cetak → `jumlah_cetak=1`, `dicetak_pertama_pada` terisi, PDF 883KB valid.
+- Regresi dicek dengan `git stash` (termasuk file baru disisihkan manual) utk membuktikan 7 failure di `MasterdataAuditFixesTest`, 1 di `PemeriksaanAuditFixesTest`, dan 4 di `TtvFinalisasiTest` adalah **pre-existing** (jumlah identik dengan/tanpa perubahan Fase 3-4 ini) — tidak terkait penambahan komponen baru di header `DetailPemeriksaan`.
+
+Fitur ini sekarang bisa diakses penuh dari UI: tombol "Persetujuan Tindakan" di header Medical Notes kunjungan berstatus `dalam_pemeriksaan`/`selesai`. **Belum dicek manual di browser** — perlu verifikasi visual tata letak modal form & PDF 2 halaman sebelum dianggap final secara visual (tidak ada tool render-ke-gambar di lingkungan pengembangan ini, lihat catatan Fase 2).
 
 ---
 

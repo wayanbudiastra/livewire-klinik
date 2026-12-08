@@ -90,6 +90,22 @@ Route::middleware(['auth', 'active'])->group(function () {
         })->name('pemeriksaan.surat.unduh');
     });
 
+    // Persetujuan/Penolakan Tindakan Medis -- lihat prd/persetujuan_tindakan_medis.md.
+    // Panggil PersetujuanTindakanService::cetak() (bukan pdfOutputCopy() seperti
+    // Surat Keterangan) karena watermark COPY di sini ditentukan dari
+    // jumlah_cetak (naik tiap klik), bukan selalu "copy" -- cetakan pertama
+    // memang belum pernah dicetak sama sekali (lihat PRD §5.2).
+    Route::middleware('permission:persetujuan_tindakan.buat')->group(function () {
+        Route::get('/pemeriksaan/persetujuan-tindakan/{persetujuanTindakan}/unduh', function (\App\Models\PersetujuanTindakan $persetujuanTindakan) {
+            $output = app(\App\Services\Pemeriksaan\PersetujuanTindakanService::class)->cetak($persetujuanTindakan);
+            return response()->streamDownload(
+                fn () => print($output),
+                $persetujuanTindakan->nomor_dokumen . '.pdf',
+                ['Content-Type' => 'application/pdf']
+            );
+        })->name('pemeriksaan.persetujuan-tindakan.unduh');
+    });
+
     // Rawat Inap (dalam pengembangan)
     Route::get('/rawat-inap', fn () => view('coming-soon', [
         'modul'      => 'Rawat Inap',

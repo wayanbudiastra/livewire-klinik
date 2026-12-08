@@ -72,6 +72,16 @@
                     <livewire:pemeriksaan.cetak-surat :kunjunganId="$kunjunganId" wire:key="cetak-surat-{{ $kunjunganId }}" />
                     @endif
 
+                    {{-- Persetujuan/Penolakan Tindakan Medis -- sengaja TIDAK mensyaratkan
+                         SOAP Note final (beda dari Cetak Surat di atas), boleh diisi
+                         sebelum dokter menyimpan SOAP sama sekali (lihat
+                         prd/persetujuan_tindakan_medis.md §4.5, §6.1). Kondisi status
+                         tetap sama seperti Cetak Surat (dalam_pemeriksaan/selesai) --
+                         bukan 'menunggu', karena pasien belum masuk ruang periksa. --}}
+                    @if(in_array($k->status, ['dalam_pemeriksaan', 'selesai']))
+                    <livewire:pemeriksaan.persetujuan-tindakan :kunjunganId="$kunjunganId" wire:key="persetujuan-tindakan-{{ $kunjunganId }}" />
+                    @endif
+
                     @if(in_array($k->status, ['menunggu', 'dalam_pemeriksaan']))
                     <x-confirm-button
                         action="batalkanRegistrasi"
