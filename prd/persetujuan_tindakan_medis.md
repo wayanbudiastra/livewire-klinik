@@ -25,6 +25,17 @@ Fase 1 (Fondasi, lihat §13) sudah diimplementasikan dengan cakupan:
 
 UI (tombol di header Medical Notes, modal form, riwayat dokumen), template PDF, dan revisi menyusul di Fase 2–4 — belum dikerjakan.
 
+### Status implementasi Fase 2 (8 Desember 2026)
+
+Fase 2 (Template PDF, lihat §13) sudah diimplementasikan dengan cakupan:
+
+- Template `resources/views/persetujuan-tindakan/dokumen.blade.php` — 2 halaman A4 sesuai struktur §9: halaman 1 (kop, tabel Dokumentasi Pemberian Informasi 10 baris, 4 klausul baku, judul dinamis, identitas pemberi, kalimat pernyataan + hubungan, identitas pasien tindakan), halaman 2 (paragraf penutup dinamis, tanggal/pukul, blok tanda tangan 3 kolom Saksi/Dokter/Pemberi, footer). Reuse `surat._kop` (termasuk watermark COPY). Tanpa QR code (§12.2) dan tanpa teks coret untuk opsi hubungan yang tidak dipilih — cukup opsi terpilih ditebalkan (§12.3).
+- `PersetujuanTindakanService::cetak()` — increment `jumlah_cetak`, isi `dicetak_pertama_pada` kalau masih kosong, render `Pdf::loadView('persetujuan-tindakan.dokumen', ...)->setPaper('a4','portrait')->output()`, `isCopy` otomatis dari `jumlah_cetak > 1`.
+- Test baru (6): cetak pertama kali mencatat `dicetak_pertama_pada` & PDF valid, cetak kedua increment `jumlah_cetak` tanpa mengubah `dicetak_pertama_pada`, render berhasil untuk status disetujui & ditolak, untuk hubungan "sendiri"/"lainnya", dan tanpa saksi. Test lama yang memverifikasi `cetak()` belum ada (kontrak Fase 1) diganti jadi memverifikasi `simpan()` tidak menyentuh kolom pencatatan cetak (kontrak yang sama, tapi relevan sekarang `cetak()` sudah dibangun). Total `PersetujuanTindakanTest` 27/27 lulus.
+- PDF diverifikasi dengan generate sungguhan (lewat Tinker ke `emr_test`, data dihapus lagi setelahnya) — valid (`%PDF-1.7`, ~880KB). Tidak ada tool render-ke-gambar di lingkungan pengembangan ini untuk verifikasi visual tata letak; perlu dicek manual di browser/PDF viewer sebelum dianggap final secara visual.
+
+Livewire component, tombol di header Medical Notes, modal form, riwayat dokumen, dan mekanisme revisi menyusul di Fase 3–4 — belum dikerjakan, belum ada apa pun yang terlihat di aplikasi (fitur ini belum bisa diakses dari UI sama sekali sampai Fase 3 selesai).
+
 ---
 
 ## Daftar Isi

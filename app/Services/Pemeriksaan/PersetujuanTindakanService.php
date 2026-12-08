@@ -2,8 +2,10 @@
 
 namespace App\Services\Pemeriksaan;
 
+use App\Models\Klinik;
 use App\Models\Kunjungan;
 use App\Models\PersetujuanTindakan;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\DB;
 
 class PersetujuanTindakanService
@@ -201,5 +203,32 @@ class PersetujuanTindakanService
             'tanggal_lahir' => $pasien?->tanggal_lahir?->toDateString(),
             'jenis_kelamin' => $pasien?->jenis_kelamin,
         ];
+    }
+
+    /**
+     * Render PDF dari dokumen yang SUDAH tersimpan (langkah "Cetak", lihat
+     * PRD §5.2) -- dipicu terpisah dari baris Riwayat, bukan sesaat setelah
+     * simpan(). Increment jumlah_cetak & isi dicetak_pertama_pada (kalau
+     * masih kosong) SEBELUM render, supaya watermark COPY pada cetakan
+     * ke-2 dst konsisten dengan PDF yang benar-benar diunduh user.
+     */
+    public function cetak(PersetujuanTindakan $dokumen): string
+    {
+        $dokumen->jumlah_cetak = $dokumen->jumlah_cetak + 1;
+        if (! $dokumen->dicetak_pertama_pada) {
+            $dokumen->dicetak_pertama_pada = now();
+        }
+        $dokumen->save();
+
+        $isCopy = $dokumen->jumlah_cetak > 1;
+
+        $dokumen->loadMissing(['kunjungan.pasien', 'dokter.user']);
+
+        return Pdf::loadView('persetujuan-tindakan.dokumen', [
+            'dokumen' => $dokumen,
+            'dokter' => $dokumen->dokter,
+            'klinik' => Klinik::profil(),
+            'isCopy' => $isCopy,
+        ])->setPaper('a4', 'portrait')->output();
     }
 }

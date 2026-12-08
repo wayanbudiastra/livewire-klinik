@@ -97,13 +97,15 @@ class PersetujuanTindakanTest extends TestCase
         $this->assertSame('Agus Wijaya', $dok->data['nama_saksi']);
     }
 
-    public function test_simpan_tidak_merender_pdf_apapun(): void
+    public function test_simpan_tidak_mengisi_dicetak_pertama_pada_atau_jumlah_cetak(): void
     {
-        // Fase 1 sengaja belum ada method cetak()/pdfOutput() sama sekali --
-        // pastikan simpan() murni menyimpan row, tidak ada side-effect lain.
-        $service = app(PersetujuanTindakanService::class);
-        $this->assertFalse(method_exists($service, 'cetak'), 'cetak() belum dibangun di Fase 1 (PRD §13)');
-        $this->assertFalse(method_exists($service, 'pdfOutput'), 'pdfOutput() belum dibangun di Fase 1 (PRD §13)');
+        // simpan() (langkah "Simpan", PRD §5.1) murni menyimpan row, tidak
+        // ada side-effect PDF/pencatatan cetak -- itu tugas cetak() (§5.2,
+        // Fase 2), dipicu terpisah dari baris Riwayat.
+        $dok = app(PersetujuanTindakanService::class)->simpan($this->kunjungan, $this->inputValid(), $this->dokterUser->id);
+
+        $this->assertNull($dok->dicetak_pertama_pada);
+        $this->assertSame(0, $dok->jumlah_cetak);
     }
 
     public function test_checklist_dokumentasi_informasi_selalu_lengkap_10_baris_walau_input_sebagian(): void
@@ -332,5 +334,88 @@ class PersetujuanTindakanTest extends TestCase
     {
         $service = app(PersetujuanTindakanService::class);
         $this->assertFalse(method_exists($service, 'hapus'), 'Tidak boleh ada method hapus() -- dokumen legal tidak di-hard-delete (PRD §11.1)');
+    }
+
+    // ── Fase 2: cetak() -- render PDF, pencatatan dicetak_pertama_pada/jumlah_cetak ──
+
+    public function test_cetak_pertama_kali_menghasilkan_pdf_dan_mencatat_dicetak_pertama_pada(): void
+    {
+        $dok = app(PersetujuanTindakanService::class)->simpan($this->kunjungan, $this->inputValid(), $this->dokterUser->id);
+        $this->assertNull($dok->dicetak_pertama_pada);
+
+        $pdf = app(PersetujuanTindakanService::class)->cetak($dok);
+
+        $this->assertStringStartsWith('%PDF', $pdf);
+        $this->assertGreaterThan(1000, strlen($pdf));
+
+        $dok->refresh();
+        $this->assertNotNull($dok->dicetak_pertama_pada);
+        $this->assertSame(1, $dok->jumlah_cetak);
+    }
+
+    public function test_cetak_kedua_increment_jumlah_cetak_tanpa_mengubah_dicetak_pertama_pada(): void
+    {
+        $dok = app(PersetujuanTindakanService::class)->simpan($this->kunjungan, $this->inputValid(), $this->dokterUser->id);
+        $service = app(PersetujuanTindakanService::class);
+
+        $service->cetak($dok);
+        $dok->refresh();
+        $pertamaKali = $dok->dicetak_pertama_pada;
+
+        $service->cetak($dok);
+        $dok->refresh();
+
+        $this->assertSame(2, $dok->jumlah_cetak);
+        $this->assertEquals($pertamaKali, $dok->dicetak_pertama_pada, 'dicetak_pertama_pada tidak boleh berubah pada cetak kedua dst');
+    }
+
+    public function test_cetak_untuk_status_ditolak_tetap_berhasil_render_pdf(): void
+    {
+        $dok = app(PersetujuanTindakanService::class)->simpan(
+            $this->kunjungan, $this->inputValid(['status' => 'ditolak']), $this->dokterUser->id
+        );
+
+        $pdf = app(PersetujuanTindakanService::class)->cetak($dok);
+
+        $this->assertStringStartsWith('%PDF', $pdf);
+    }
+
+    public function test_cetak_untuk_hubungan_sendiri_tetap_berhasil_render_pdf(): void
+    {
+        // Pastikan template tidak error saat pasien_tindakan diisi dari
+        // kunjungan (bukan dari input form) -- lihat §6.4.
+        $dok = app(PersetujuanTindakanService::class)->simpan(
+            $this->kunjungan,
+            $this->inputValid(['hubungan_dengan_pasien' => 'sendiri', 'pasien_tindakan' => null]),
+            $this->dokterUser->id
+        );
+
+        $pdf = app(PersetujuanTindakanService::class)->cetak($dok);
+
+        $this->assertStringStartsWith('%PDF', $pdf);
+    }
+
+    public function test_cetak_untuk_hubungan_lainnya_tetap_berhasil_render_pdf(): void
+    {
+        $dok = app(PersetujuanTindakanService::class)->simpan(
+            $this->kunjungan,
+            $this->inputValid(['hubungan_dengan_pasien' => 'lainnya', 'hubungan_lainnya' => 'Menantu']),
+            $this->dokterUser->id
+        );
+
+        $pdf = app(PersetujuanTindakanService::class)->cetak($dok);
+
+        $this->assertStringStartsWith('%PDF', $pdf);
+    }
+
+    public function test_cetak_tanpa_saksi_tetap_berhasil_render_pdf(): void
+    {
+        $dok = app(PersetujuanTindakanService::class)->simpan(
+            $this->kunjungan, $this->inputValid(['nama_saksi' => '']), $this->dokterUser->id
+        );
+
+        $pdf = app(PersetujuanTindakanService::class)->cetak($dok);
+
+        $this->assertStringStartsWith('%PDF', $pdf);
     }
 }
