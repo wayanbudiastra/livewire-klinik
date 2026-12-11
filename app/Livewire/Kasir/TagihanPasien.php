@@ -210,6 +210,7 @@ class TagihanPasien extends Component
             ->get()
             ->map(fn (ItemResep $item) => [
                 'id' => $item->id,
+                'resep_id' => $item->resep_id,
                 'nama' => $item->barang?->nama ?? '(barang dihapus)',
                 'satuan' => $item->barang?->satuan ?? '',
                 'stok' => (int) ($item->barang?->stok ?? 0),
@@ -1133,6 +1134,56 @@ class TagihanPasien extends Component
 
         unset($this->resepMenungguItems, $this->hasPendingResep);
         $this->dispatch('notify', type: 'success', message: 'Item resep dihapus.');
+    }
+
+    /**
+     * Konfirmasi resep yang SUDAH tersimpan sebagai 'menunggu' (seksi
+     * "Resep Tersimpan"), langsung dari panel billing -- tanpa harus
+     * pindah ke menu Farmasi. Sebelum ini, satu-satunya tombol konfirmasi
+     * di panel kasir ("Simpan dan Konfirmasi sebagai Apoteker") hanya
+     * berlaku untuk item baru di $resepCart; resep yang sudah disimpan
+     * lewat "Simpan Resep Menunggu" (termasuk dari sesi sebelumnya, atau
+     * dari dokter di modul Pemeriksaan) tidak punya jalur konfirmasi
+     * sama sekali di kasir -- staf harus pindah ke menu Farmasi > Resep.
+     *
+     * Berlaku utk resep sumber 'kasir' MAUPUN 'pemeriksaan' (konsisten dgn
+     * resepMenungguItems()/batalkanKonfirmasiResepKasir()), TAPI resep
+     * berisi racikan tetap ditolak di sini -- racikan hanya dikonfirmasi
+     * lewat menu Farmasi, sesuai keputusan hold racikan di kasir.
+     *
+     * Memakai ResepKonfirmasiService::konfirmasi() yang sama dgn menu
+     * Farmasi (row lock + potong stok + mutasi stok dlm satu transaksi) --
+     * tidak ada logika stok kedua yang terpisah.
+     */
+    public function konfirmasiResepKasirDariMenunggu(int $resepId): void
+    {
+        $this->authorize('billing.edit');
+        $this->authorize('resep.kasir.confirm');
+
+        $resep = Resep::with('racikan')->find($resepId);
+        if (! $resep || $resep->kunjungan_id !== $this->kunjunganId) {
+            $this->dispatch('notify', type: 'error', message: 'Resep tidak ditemukan.');
+
+            return;
+        }
+
+        if ($resep->racikan->isNotEmpty()) {
+            $this->dispatch('notify', type: 'error', message: 'Resep berisi racikan -- konfirmasi lewat menu Farmasi.');
+
+            return;
+        }
+
+        try {
+            app(ResepKonfirmasiService::class)->konfirmasi($resepId, (int) Auth::id(), 'kasir');
+        } catch (\DomainException $e) {
+            $this->dispatch('notify', type: 'error', message: $e->getMessage());
+
+            return;
+        }
+
+        $this->fetchTagihan();
+        unset($this->resepTerkonfirmasiList, $this->resepMenungguItems, $this->hasPendingResep);
+        $this->dispatch('notify', type: 'success', message: 'Resep dikonfirmasi, stok terpotong, dan obat masuk ke Rincian Tagihan.');
     }
 
     /**

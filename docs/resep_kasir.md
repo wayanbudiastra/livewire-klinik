@@ -68,6 +68,16 @@ Permintaan user: setelah fitur edit/hapus/batalkan-konfirmasi di atas dicoba, us
 - Permission tidak berubah: `resep.kasir.create` (edit/hapus saat menunggu), `resep.kasir.confirm` (batalkan konfirmasi) -- yang berubah hanya cakupan resep yang TERLIHAT, bukan hak aksesnya.
 - Test baru (3): resep dari Pemeriksaan tampil & bisa diedit/dihapus saat menunggu, resep dari Pemeriksaan yang sudah terkonfirmasi tampil & bisa dibatalkan, resep berisi racikan tidak tampil di manapun dan ditolak server walau ID dipaksa langsung. Total `ResepKasirTest` 23/23 lulus.
 
+### Perbaikan: konfirmasi resep menunggu langsung dari panel billing (11 Desember 2026)
+
+Laporan user: setelah klik **"Simpan Resep Menunggu"**, tidak ada cara mengonfirmasinya dari kasir -- tombol **"Simpan dan Konfirmasi sebagai Apoteker"** cuma berlaku untuk item baru yang masih di form (`$resepCart`), bukan untuk resep yang sudah tersimpan di seksi "Resep Tersimpan (Menunggu Konfirmasi Apoteker)". Satu-satunya jalur sebelumnya: pindah ke menu Farmasi > Resep > tab Menunggu.
+
+- Method baru `TagihanPasien::konfirmasiResepKasirDariMenunggu(int $resepId)`: memanggil `ResepKonfirmasiService::konfirmasi()` yang sama dengan menu Farmasi (row lock + potong stok + mutasi stok dalam satu transaksi) -- tidak ada logika stok kedua yang terpisah.
+- Berlaku untuk resep sumber `kasir` maupun `pemeriksaan` (konsisten dengan `resepMenungguItems()`), tapi resep berisi racikan tetap ditolak di sini -- racikan hanya dikonfirmasi lewat menu Farmasi, sama seperti `batalkanKonfirmasiResepKasir()`.
+- Tombol centang hijau baru di tiap baris seksi "Resep Tersimpan", digerbang `@can('resep.kasir.confirm')` sama seperti tombol lain di seksi tersebut.
+- Permission: `resep.kasir.confirm` (sama dengan konfirmasi lain, tidak ada permission baru).
+- Test baru (5): konfirmasi berhasil (stok terpotong, pindah ke daftar terkonfirmasi), ditolak saat stok kurang (resep tetap menunggu), user tanpa permission ditolak, resep dari Pemeriksaan juga bisa dikonfirmasi, resep berisi racikan ditolak walau ID dipaksa langsung. Total `ResepKasirTest` 28/28 lulus.
+
 ---
 
 ## 1. Ringkasan Eksekutif

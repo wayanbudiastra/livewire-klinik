@@ -703,6 +703,16 @@
                                     <p class="mt-0.5 text-xs text-gray-500">{{ $item['jumlah'] }} {{ $item['satuan'] }} &bull; {{ $item['aturan_pakai'] }}</p>
                                 </div>
                                 <div class="flex flex-shrink-0 gap-1">
+                                    @can('resep.kasir.confirm')
+                                    <button wire:click="konfirmasiResepKasirDariMenunggu({{ $item['resep_id'] }})"
+                                        wire:confirm="Konfirmasi resep ini sebagai apoteker? Stok akan dipotong dan obat masuk ke Rincian Tagihan."
+                                        wire:loading.attr="disabled" wire:target="konfirmasiResepKasirDariMenunggu({{ $item['resep_id'] }})"
+                                        class="rounded p-1.5 text-emerald-600 hover:bg-emerald-100" title="Konfirmasi sebagai apoteker (potong stok)">
+                                        <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                                        </svg>
+                                    </button>
+                                    @endcan
                                     <button wire:click="openEditResepItem({{ $item['id'] }})"
                                         class="rounded p-1.5 text-teal-600 hover:bg-teal-100" title="Edit qty/signa">
                                         <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
