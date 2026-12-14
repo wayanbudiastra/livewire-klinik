@@ -166,6 +166,24 @@ info "STEP 5d: Sync ulang kategori blok & koreksi data ICD-10..."
 php8.3 artisan icd:kategori-backfill
 php8.3 artisan icd:koreksi-manual
 
+# ── 5e. Sync ulang aset Livewire kalau sudah pernah dipublish ──
+# Server yang aksesnya lewat domain+HTTPS (lihat domain.sh) publish
+# aset Livewire sbg file statis di public/vendor/livewire/ supaya
+# tidak bergantung pada route PHP yg bisa salah ke-cache (lihat
+# catatan di domain.sh STEP 5). Kalau nanti composer install di atas
+# menaikkan versi paket livewire/livewire, salinan statis ini bisa
+# jadi usang (beda dari file asli di vendor/) kalau tidak di-publish
+# ulang -- makanya disinkronkan tiap update, TAPI cuma kalau memang
+# sudah pernah dipublish sebelumnya (jangan paksa server yg masih
+# pakai route dinamis/IP:port biasa ikut berubah perilaku).
+if [ -f "$PROJECT_DIR/public/vendor/livewire/manifest.json" ]; then
+    info "STEP 5e: Sync ulang aset Livewire yang sudah dipublish..."
+    php8.3 artisan livewire:publish --assets
+    chown -R www-data:www-data "$PROJECT_DIR/public/vendor" 2>/dev/null || true
+else
+    info "STEP 5e: Aset Livewire belum pernah dipublish di server ini, skip."
+fi
+
 # ── 6. Clear & rebuild cache ───────────────────────────────────
 # event:clear/cache disertakan supaya listener baru (mis. LogSuccessfulLogin)
 # langsung terdeteksi — tanpa ini, Laravel bisa pakai daftar event lama

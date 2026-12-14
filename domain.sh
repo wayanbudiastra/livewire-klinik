@@ -212,11 +212,34 @@ info "APP_URL -> https://${DOMAIN}"
 info "APP_ENV=production, APP_DEBUG=false (WAJIB utk domain publik -- lihat catatan di awal file ini)."
 info "SESSION_SECURE_COOKIE=true (cookie sesi cuma lewat HTTPS)."
 
-step "STEP 5: Rebuild config cache (TIDAK ada migrate/seed)"
+step "STEP 5: Publish aset Livewire (hindari 404 livewire.min.js)"
+# Livewire default-nya mendaftarkan URL asetnya lewat ROUTE PHP yang
+# path-nya beda tergantung APP_DEBUG saat route didaftarkan
+# (/livewire/livewire.js kalau true, /livewire/livewire.min.js kalau
+# false -- lihat vendor/livewire/livewire/src/Mechanisms/FrontendAssets/
+# FrontendAssets.php), dan pendaftaran itu ikut ke-cache oleh
+# route:cache. Begitu APP_DEBUG berubah di STEP 4, route LAMA (cache)
+# bisa tidak sinkron dgn path yg diminta browser (baca APP_DEBUG
+# TERBARU) -- 404 di browser (pernah kejadian). Publish aset sbg file
+# statis (public/vendor/livewire/) menghilangkan ketergantungan ini
+# SAMA SEKALI -- Livewire otomatis pakai file statis itu begitu
+# manifest.json-nya ada, apa pun isi route cache-nya. --force aman
+# dipakai ulang (livewire:publish sudah pakai --force secara internal).
+php"${PHP_VERSION}" artisan livewire:publish --assets
+chown -R www-data:www-data "$PROJECT_DIR/public/vendor" 2>/dev/null || true
+info "Aset Livewire dipublish ke public/vendor/livewire/."
+
+step "STEP 6: Rebuild cache (TIDAK ada migrate/seed)"
 php"${PHP_VERSION}" artisan config:clear
+php"${PHP_VERSION}" artisan route:clear
+php"${PHP_VERSION}" artisan view:clear
+php"${PHP_VERSION}" artisan event:clear
 php"${PHP_VERSION}" artisan config:cache
+php"${PHP_VERSION}" artisan route:cache
+php"${PHP_VERSION}" artisan view:cache
+php"${PHP_VERSION}" artisan event:cache
 systemctl reload "php${PHP_VERSION}-fpm"
-info "Config cache diperbarui, php${PHP_VERSION}-fpm direload (bukan restart)."
+info "Config/route/view/event cache diperbarui, php${PHP_VERSION}-fpm direload (bukan restart)."
 
 # ── Ringkasan ────────────────────────────────────────────────
 echo ""
