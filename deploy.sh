@@ -264,10 +264,15 @@ if $ONLY_DB; then
     step "Update .env dengan Konfigurasi Database"
     cd "$PROJECT_DIR"
     sed -i "s|DB_CONNECTION=.*|DB_CONNECTION=mysql|" .env
-    sed -i "s|DB_HOST=.*|DB_HOST=127.0.0.1|" .env
-    sed -i "s|DB_DATABASE=.*|DB_DATABASE=$DB_NAME|" .env
-    sed -i "s|DB_USERNAME=.*|DB_USERNAME=$DB_USER|" .env
-    sed -i "s|DB_PASSWORD=.*|DB_PASSWORD=$DB_PASS|" .env
+    # Baris DB_HOST/DB_DATABASE/DB_USERNAME/DB_PASSWORD di .env.example
+    # DIKOMENTARI ("# DB_HOST=..."). sed tanpa anchor ^ cuma mengganti isi
+    # di belakang "=", tanda # di depan tetap nempel shg baris TETAP tidak
+    # aktif. Anchor ^#?[[:space:]]* menghapus komentarnya sekaligus, aman
+    # juga dipakai berulang kalau baris sudah aktif.
+    sed -i -E "s|^#?[[:space:]]*DB_HOST=.*|DB_HOST=127.0.0.1|" .env
+    sed -i -E "s|^#?[[:space:]]*DB_DATABASE=.*|DB_DATABASE=$DB_NAME|" .env
+    sed -i -E "s|^#?[[:space:]]*DB_USERNAME=.*|DB_USERNAME=$DB_USER|" .env
+    sed -i -E "s|^#?[[:space:]]*DB_PASSWORD=.*|DB_PASSWORD=$DB_PASS|" .env
     info ".env database diupdate."
 
     step "Migrasi & Seed Database"
@@ -387,15 +392,18 @@ sed -i "s|LOG_CHANNEL=.*|LOG_CHANNEL=daily|" .env
 sed -i "s|SESSION_DRIVER=.*|SESSION_DRIVER=database|" .env
 sed -i "s|CACHE_STORE=.*|CACHE_STORE=database|" .env
 sed -i "s|DB_CONNECTION=.*|DB_CONNECTION=mysql|" .env
-sed -i "s|DB_HOST=.*|DB_HOST=127.0.0.1|" .env
-sed -i "s|DB_DATABASE=.*|DB_DATABASE=$DB_NAME|" .env
-sed -i "s|DB_USERNAME=.*|DB_USERNAME=$DB_USER|" .env
+# Lihat catatan sama di setup_mysql() di atas -- DB_HOST/DB_DATABASE/
+# DB_USERNAME/DB_PASSWORD di .env.example dikomentari, perlu anchor ^
+# supaya sed benar2 mengaktifkan baris, bukan cuma ganti isi di belakang.
+sed -i -E "s|^#?[[:space:]]*DB_HOST=.*|DB_HOST=127.0.0.1|" .env
+sed -i -E "s|^#?[[:space:]]*DB_DATABASE=.*|DB_DATABASE=$DB_NAME|" .env
+sed -i -E "s|^#?[[:space:]]*DB_USERNAME=.*|DB_USERNAME=$DB_USER|" .env
 
 if $SKIP_DB; then
-    sed -i "s|DB_PASSWORD=.*|DB_PASSWORD=|" .env
+    sed -i -E "s|^#?[[:space:]]*DB_PASSWORD=.*|DB_PASSWORD=|" .env
     warning "DB Password dikosongkan — isi nanti via: sudo bash /root/deploy.sh --only-db"
 else
-    sed -i "s|DB_PASSWORD=.*|DB_PASSWORD=$DB_PASS|" .env
+    sed -i -E "s|^#?[[:space:]]*DB_PASSWORD=.*|DB_PASSWORD=$DB_PASS|" .env
 fi
 
 php8.3 artisan key:generate --force

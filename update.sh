@@ -68,10 +68,15 @@ else
         FLUSH PRIVILEGES;
     " 2>/dev/null; then
         sed -i "s|DB_CONNECTION=.*|DB_CONNECTION=mysql|" .env
-        sed -i "s|DB_HOST=.*|DB_HOST=127.0.0.1|" .env
-        sed -i "s|DB_DATABASE=.*|DB_DATABASE=${DB_NAME}|" .env
-        sed -i "s|DB_USERNAME=.*|DB_USERNAME=${DB_USER}|" .env
-        sed -i "s|DB_PASSWORD=.*|DB_PASSWORD=${DB_PASS_NEW}|" .env
+        # DB_HOST/DB_DATABASE/DB_USERNAME/DB_PASSWORD di .env.example
+        # dikomentari ("# DB_HOST=..."). sed tanpa anchor ^ cuma mengganti
+        # isi di belakang "=", tanda # di depan tetap nempel shg baris
+        # TETAP tidak aktif. Anchor ^#?[[:space:]]* menghapus komentarnya
+        # sekaligus, aman juga dipakai berulang kalau baris sudah aktif.
+        sed -i -E "s|^#?[[:space:]]*DB_HOST=.*|DB_HOST=127.0.0.1|" .env
+        sed -i -E "s|^#?[[:space:]]*DB_DATABASE=.*|DB_DATABASE=${DB_NAME}|" .env
+        sed -i -E "s|^#?[[:space:]]*DB_USERNAME=.*|DB_USERNAME=${DB_USER}|" .env
+        sed -i -E "s|^#?[[:space:]]*DB_PASSWORD=.*|DB_PASSWORD=${DB_PASS_NEW}|" .env
         php8.3 artisan config:clear > /dev/null 2>&1
 
         if php8.3 artisan db:show > /dev/null 2>&1; then
