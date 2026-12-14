@@ -2,13 +2,17 @@
 
 # =============================================================
 #  ROLLBACK DOMAIN SETUP — kembalikan akses ke IP:PORT lama
-#  Pasangan dari domain.sh -- jalankan ini kalau setelah pindah
-#  ke domain ada yang tidak beres dan Anda mau kembali dulu ke
-#  http://43.157.243.77:8080/ selagi masalah dicari.
+#  Pasangan dari domain.sh (arsitektur reverse proxy) -- jalankan
+#  ini kalau setelah pindah ke domain ada yang tidak beres dan Anda
+#  mau kembali dulu ke http://43.157.243.77:8080/ selagi masalah
+#  dicari.
 #
-#  TIDAK menyentuh kode aplikasi atau database -- murni
-#  mengembalikan vhost Nginx & .env ke kondisi sebelum domain.sh
-#  dijalankan.
+#  Catatan: domain.sh TIDAK PERNAH mematikan/mengubah vhost lama
+#  (emr-klinik) -- jadi rollback ini cuma perlu (1) matikan vhost
+#  domain yang baru, dan (2) kembalikan .env. Vhost lama tidak perlu
+#  "dikembalikan" karena memang tidak pernah disentuh/mati.
+#
+#  TIDAK menyentuh kode aplikasi atau database.
 #
 #  CARA PAKAI:
 #    sudo bash rollback_domain.sh
@@ -19,7 +23,6 @@ set -euo pipefail
 # ── GANTI INI — HARUS SAMA PERSIS DENGAN domain.sh ──────────
 DOMAIN="ungasan-medical.wirasa-solutions.com"
 PROJECT_DIR="/var/www/livewire-klinik"
-OLD_NGINX_CONF="/etc/nginx/sites-available/emr-klinik"
 OLD_URL="http://43.157.243.77:8080"
 PHP_VERSION="8.3"
 # ──────────────────────────────────────────────────────────────
@@ -42,15 +45,17 @@ echo "╔═══════════════════════�
 echo "║  Rollback — kembali ke ${OLD_URL}"
 echo "╚══════════════════════════════════════════════╝"
 echo ""
+echo "  Vhost emr-klinik lama TIDAK pernah disentuh domain.sh --"
+echo "  rollback ini cuma mematikan vhost domain baru + kembalikan .env."
+echo ""
 
 # ════════════════════════════════════════════════════════════
 #  STEP 0: Pre-flight
 # ════════════════════════════════════════════════════════════
 step "STEP 0: Pre-flight check"
-[ -f "$OLD_NGINX_CONF" ] || error "${OLD_NGINX_CONF} tidak ditemukan -- tanpa file ini rollback vhost tidak bisa otomatis. Vhost lama mungkin sudah terlanjur dihapus manual (domain.sh sendiri TIDAK PERNAH menghapusnya, cuma unlink) -- cek manual isi /etc/nginx/sites-available/."
 [ -f "$PROJECT_DIR/.env" ] || error "${PROJECT_DIR}/.env tidak ditemukan."
 command -v nginx >/dev/null 2>&1 || error "nginx tidak ditemukan."
-info "Vhost lama & direktori aplikasi ditemukan."
+info "Direktori aplikasi ditemukan."
 
 # ════════════════════════════════════════════════════════════
 #  STEP 1: Cari backup .env paling baru dari domain.sh
@@ -58,36 +63,29 @@ info "Vhost lama & direktori aplikasi ditemukan."
 step "STEP 1: Cari backup .env"
 ENV_BACKUP=$(ls -t "$PROJECT_DIR"/.env.bak-* 2>/dev/null | head -1 || echo "")
 if [ -z "$ENV_BACKUP" ]; then
-    warning "Tidak ada file .env.bak-* di ${PROJECT_DIR} -- berarti domain.sh belum pernah dijalankan di direktori ini, ATAU backup-nya sudah dihapus manual. .env TIDAK akan disentuh otomatis -- lanjut rollback vhost Nginx saja."
+    warning "Tidak ada file .env.bak-* di ${PROJECT_DIR} -- berarti domain.sh belum pernah dijalankan di direktori ini, ATAU backup-nya sudah dihapus manual. .env TIDAK akan disentuh otomatis -- lanjut matikan vhost domain saja."
 else
     info "Backup ditemukan: ${ENV_BACKUP}"
 fi
 
 # ════════════════════════════════════════════════════════════
-#  STEP 2: Matikan vhost domain, aktifkan lagi vhost IP:port lama
+#  STEP 2: Matikan vhost domain baru. Vhost lama (emr-klinik) TIDAK
+#  perlu di-apa-apakan -- dia memang tidak pernah berhenti/diubah.
 # ════════════════════════════════════════════════════════════
-step "STEP 2: Kembalikan vhost Nginx"
+step "STEP 2: Matikan vhost domain"
 NEW_LINK="/etc/nginx/sites-enabled/${DOMAIN}"
 if [ -e "$NEW_LINK" ] || [ -L "$NEW_LINK" ]; then
     rm -f "$NEW_LINK"
-    info "Vhost domain (${DOMAIN}) dimatikan."
+    info "Vhost domain (${DOMAIN}) dimatikan. File aslinya tetap ada di /etc/nginx/sites-available/${DOMAIN} kalau mau dicoba lagi nanti."
+
+    if ! nginx -t 2>&1; then
+        error "nginx -t GAGAL setelah vhost domain dimatikan -- ini seharusnya tidak terjadi (menghapus satu vhost tidak akan membuat config invalid). Cek manual, JANGAN reload dulu."
+    fi
+    systemctl reload nginx
+    info "nginx reload OK."
 else
     info "Vhost domain sudah tidak aktif, tidak ada yang perlu dimatikan."
 fi
-
-ln -sf "$OLD_NGINX_CONF" "/etc/nginx/sites-enabled/$(basename "$OLD_NGINX_CONF")"
-info "Vhost lama diaktifkan kembali: ${OLD_NGINX_CONF}"
-
-# nginx -t WAJIB lulus sebelum reload. Ini vhost yang SUDAH PERNAH
-# jalan normal sebelum domain.sh -- kalau sampai gagal di sini,
-# kemungkinan ada perubahan lain di luar domain.sh/rollback ini,
-# JANGAN paksa reload, nginx yang sedang berjalan tetap aman
-# memakai config lama (reload belum terjadi).
-if ! nginx -t 2>&1; then
-    error "nginx -t GAGAL -- nginx TIDAK direload (config lama yg sedang berjalan tetap aman/utuh). Cek error di atas secara manual sebelum mencoba lagi."
-fi
-systemctl reload nginx
-info "nginx -t lulus, reload OK."
 
 # ════════════════════════════════════════════════════════════
 #  STEP 3: Kembalikan .env (kalau ada backup)
@@ -128,8 +126,6 @@ echo -e "║        ${GREEN}ROLLBACK SELESAI${NC}                           ║"
 echo "╚══════════════════════════════════════════════╝"
 echo ""
 echo "  Akses lama  : ${OLD_URL}"
-echo "  Vhost domain (${DOMAIN}) sudah dimatikan (file aslinya tetap"
-echo "  ada di /etc/nginx/sites-available/${DOMAIN} kalau mau dicoba lagi)."
 echo ""
 echo "  Catatan: sertifikat SSL (kalau sempat terpasang Certbot) TIDAK"
 echo "  dihapus -- tidak mengganggu akses via IP:port, aman dibiarkan"

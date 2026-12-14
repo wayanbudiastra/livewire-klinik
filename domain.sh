@@ -2,38 +2,46 @@
 
 # =============================================================
 #  DOMAIN SETUP — EMR System (Laravel 12 + PHP 8.3)
-#  Ganti akses aplikasi yang SUDAH LIVE dari IP:PORT ke domain+HTTPS.
+#  Ganti akses aplikasi yang SUDAH LIVE dari IP:PORT ke domain+HTTPS,
+#  via REVERSE PROXY -- vhost lama (emr-klinik, port APP_PORT) TIDAK
+#  disentuh/dimatikan sama sekali, cuma ditambah "pintu depan" baru.
+#
+#  Arsitektur akhir:
+#    https://DOMAIN -> Cloudflare (DNS only utk sekarang) -> Nginx
+#    (vhost baru, port 80/443) -> proxy_pass -> 127.0.0.1:APP_PORT
+#    (vhost emr-klinik yang SUDAH ADA, TIDAK diubah)
+#
+#  PENTING -- jalankan "sudo bash update.sh" DULU sebelum script ini,
+#  supaya perbaikan Trusted Proxy di bootstrap/app.php sudah tertarik
+#  ke server. Tanpa itu, Laravel akan mengira SEMUA request datang
+#  dari 127.0.0.1 lewat HTTP (bukan IP pengunjung asli lewat HTTPS) --
+#  log aktivitas bisa salah catat IP, dan deteksi HTTPS bisa keliru.
 #
 #  TIDAK melakukan (sengaja):
-#  - TIDAK clone repo baru / direktori baru -- pakai PROJECT_DIR yang
-#    SUDAH ADA, kode & versi aplikasi TIDAK disentuh (tidak ada
-#    composer install/npm build/migrate/seed di script ini).
-#  - TIDAK membuat database baru -- .env tetap menunjuk ke database
-#    yang sudah ada, datanya tidak disentuh sama sekali.
-#  - TIDAK membuat PHP-FPM pool baru -- socket PHP-FPM yang sudah
-#    dipakai vhost lama dideteksi otomatis & dipakai ulang persis sama.
+#  - TIDAK menyentuh/mematikan vhost emr-klinik yang sudah live --
+#    cuma menambah vhost BARU yang meneruskan traffic ke situ.
+#  - TIDAK membuat database baru, TIDAK composer install/npm build/
+#    migrate/seed -- kode & data aplikasi SAMA SEKALI tidak disentuh
+#    oleh script ini sendiri (lihat update.sh utk urusan kode).
+#  - TIDAK menutup port APP_PORT di firewall -- sengaja dibiarkan
+#    terbuka sbg jalur akses cadangan (lihat rollback_domain.sh),
+#    ditutup belakangan setelah domain terbukti stabil.
 #
 #  YANG dilakukan:
-#  1. Backup .env & matikan vhost Nginx IP:port yang lama (file asli
-#     di sites-available TIDAK dihapus, cuma di-unlink dari
-#     sites-enabled -- gampang dikembalikan kalau perlu).
-#  2. Buat vhost Nginx baru berbasis domain (port 80), pakai socket
-#     PHP-FPM yang SAMA dgn vhost lama.
-#  3. nginx -t WAJIB lulus sebelum reload -- gagal = vhost lama
-#     otomatis di-restore, nginx TIDAK direload dgn config yg rusak.
-#  4. SSL via Certbot.
-#  5. Update .env: APP_URL ke domain, APP_ENV=production,
-#     APP_DEBUG=false (lihat alasan keamanan di README/chat).
-#  6. config:cache ulang supaya .env baru terbaca -- TIDAK ada
-#     migrate/seed/composer/npm.
-#
-#  Setelah ini, update aplikasi berikutnya cukup pakai update.sh
-#  seperti biasa -- domain.sh HANYA dijalankan sekali (setup awal
-#  pindah ke domain), bukan bagian dari alur update rutin.
+#  1. Backup .env.
+#  2. Vhost Nginx baru berbasis domain (port 80), proxy_pass ke
+#     127.0.0.1:APP_PORT. nginx -t WAJIB lulus sebelum reload --
+#     gagal = vhost baru dihapus lagi, vhost lama tidak pernah
+#     tersentuh sama sekali sepanjang proses ini.
+#  3. SSL via Certbot.
+#  4. Update .env: APP_URL ke domain, APP_ENV=production,
+#     APP_DEBUG=false, SESSION_SECURE_COOKIE=true.
+#  5. config:cache ulang -- TIDAK ada migrate/seed/composer/npm.
 #
 #  CARA PAKAI:
-#    1. Edit bagian "GANTI INI" di bawah.
-#    2. sudo bash domain.sh
+#    1. sudo bash update.sh   (tarik perbaikan Trusted Proxy dulu)
+#    2. Edit bagian "GANTI INI" di bawah.
+#    3. sudo bash domain.sh
 # =============================================================
 
 set -euo pipefail
@@ -41,12 +49,9 @@ set -euo pipefail
 # ── GANTI INI — SESUAIKAN ───────────────────────────────────
 DOMAIN="ungasan-medical.wirasa-solutions.com"
 PROJECT_DIR="/var/www/livewire-klinik"   # direktori aplikasi yang SUDAH live
+APP_PORT="8080"                          # port vhost emr-klinik yang sudah ada
 LETSENCRYPT_EMAIL="admin@wirasa-solutions.com"   # penerima notifikasi renewal SSL -- pastikan email ini benar2 dipantau
 PHP_VERSION="8.3"
-
-# Nama default yang dipakai deploy.sh -- sesuaikan kalau vhost lama
-# Anda beda nama filenya.
-OLD_NGINX_CONF="/etc/nginx/sites-available/emr-klinik"
 # ──────────────────────────────────────────────────────────────
 
 GREEN='\033[0;32m'
@@ -67,11 +72,11 @@ TIMESTAMP=$(date +%Y%m%d-%H%M%S)
 
 echo ""
 echo "╔══════════════════════════════════════════════╗"
-echo "║  Domain Setup — pindah ke ${DOMAIN}"
+echo "║  Domain Setup (reverse proxy) — ${DOMAIN}"
 echo "╚══════════════════════════════════════════════╝"
 echo ""
-echo "  Direktori aplikasi : ${PROJECT_DIR}  (TIDAK akan disentuh kode/DB-nya)"
-echo "  Vhost lama         : ${OLD_NGINX_CONF}  (akan dimatikan, bukan dihapus)"
+echo "  Target         : https://${DOMAIN} -> Nginx -> 127.0.0.1:${APP_PORT}"
+echo "  Vhost lama     : TIDAK disentuh/dimatikan sama sekali"
 echo ""
 
 # ════════════════════════════════════════════════════════════
@@ -80,81 +85,49 @@ echo ""
 step "STEP 0: Pre-flight check"
 
 [ -f "$PROJECT_DIR/artisan" ] || error "${PROJECT_DIR}/artisan tidak ditemukan -- pastikan PROJECT_DIR di atas benar2 menunjuk ke direktori aplikasi Laravel yang sudah live."
-[ -f "$PROJECT_DIR/.env" ] || error "${PROJECT_DIR}/.env tidak ditemukan -- aplikasi ini sepertinya belum pernah di-setup, domain.sh versi ini tidak cocok (lihat deploy.sh utk setup awal)."
+[ -f "$PROJECT_DIR/.env" ] || error "${PROJECT_DIR}/.env tidak ditemukan."
 
 command -v nginx >/dev/null 2>&1 || error "nginx tidak ditemukan."
 command -v "php${PHP_VERSION}" >/dev/null 2>&1 || error "php${PHP_VERSION} tidak ditemukan."
 systemctl is-active --quiet nginx || error "nginx tidak aktif -- cek dulu: systemctl status nginx"
 systemctl is-active --quiet "php${PHP_VERSION}-fpm" || error "php${PHP_VERSION}-fpm tidak aktif -- cek dulu: systemctl status php${PHP_VERSION}-fpm"
-info "Direktori aplikasi, nginx, dan php${PHP_VERSION}-fpm semua OK."
+info "nginx & php${PHP_VERSION}-fpm aktif."
 
-if [ ! -f "$OLD_NGINX_CONF" ]; then
-    warning "${OLD_NGINX_CONF} tidak ditemukan -- kalau vhost lama Anda beda nama file, edit variabel OLD_NGINX_CONF di atas lalu jalankan ulang. Script tetap lanjut (anggap belum ada vhost IP:port yang perlu dimatikan)."
+APP_HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://127.0.0.1:${APP_PORT}/" || echo "000")
+if [ "$APP_HTTP_CODE" = "000" ]; then
+    error "http://127.0.0.1:${APP_PORT}/ tidak merespons -- vhost emr-klinik yang sudah live sepertinya bermasalah. BUKAN dampak dari domain.sh (belum ada perubahan apa pun) -- cek dulu: systemctl status nginx, curl -v http://127.0.0.1:${APP_PORT}/"
+fi
+info "http://127.0.0.1:${APP_PORT}/ merespons HTTP ${APP_HTTP_CODE} (app lama sehat, siap jadi target reverse proxy)."
+
+if ! grep -q "trustProxies" "$PROJECT_DIR/bootstrap/app.php" 2>/dev/null; then
+    warning "bootstrap/app.php belum punya trustProxies() -- jalankan 'sudo bash update.sh' DULU sebelum lanjut, supaya Laravel baca IP/HTTPS pengunjung asli dgn benar lewat reverse proxy ini. Script tetap lanjut (bukan fatal), tapi log aktivitas bisa salah catat IP sampai update.sh dijalankan."
+else
+    info "bootstrap/app.php sudah punya trustProxies() -- Trusted Proxy fix sudah ter-deploy."
 fi
 
 step "STEP 0b: Cek DNS domain"
 VPS_IP=$(curl -s --max-time 5 ifconfig.me || echo "")
 DOMAIN_IP=$(dig +short "$DOMAIN" 2>/dev/null | tail -1 || echo "")
 if [ -z "$VPS_IP" ] || [ -z "$DOMAIN_IP" ]; then
-    warning "Tidak bisa cek DNS otomatis -- pastikan manual ${DOMAIN} sudah mengarah ke IP VPS ini sebelum STEP SSL."
+    warning "Tidak bisa cek DNS otomatis -- pastikan manual ${DOMAIN} sudah mengarah ke IP VPS ini (DNS only/abu-abu di Cloudflare) sebelum STEP SSL."
 elif [ "$VPS_IP" != "$DOMAIN_IP" ]; then
-    warning "DNS ${DOMAIN} -> ${DOMAIN_IP}, IP VPS ini = ${VPS_IP}. Beda berarti SSL (Certbot) nanti GAGAL -- aman, HTTP tetap jalan, betulkan DNS lalu jalankan ulang domain.sh untuk SSL saja."
+    warning "DNS ${DOMAIN} -> ${DOMAIN_IP}, IP VPS ini = ${VPS_IP}. Beda berarti SSL (Certbot) nanti GAGAL -- aman, HTTP tetap jalan, betulkan DNS (pastikan proxy status 'DNS only' di Cloudflare) lalu jalankan ulang domain.sh utk SSL saja."
 else
     info "DNS sudah benar: ${DOMAIN} -> ${VPS_IP}"
 fi
 
 # ════════════════════════════════════════════════════════════
-#  STEP 1: Deteksi socket PHP-FPM yang SUDAH dipakai vhost lama
-#  -- dipakai ulang persis sama, TIDAK membuat pool baru.
+#  STEP 1: Backup .env
 # ════════════════════════════════════════════════════════════
-step "STEP 1: Deteksi socket PHP-FPM dari vhost lama"
-FPM_SOCK="unix:/var/run/php/php${PHP_VERSION}-fpm.sock"   # fallback default deploy.sh
-if [ -f "$OLD_NGINX_CONF" ]; then
-    DETECTED=$(grep -oE 'fastcgi_pass[[:space:]]+unix:[^;]+' "$OLD_NGINX_CONF" | awk '{print $2}' || echo "")
-    if [ -n "$DETECTED" ]; then
-        FPM_SOCK="$DETECTED"
-        info "Socket terdeteksi dari vhost lama: ${FPM_SOCK}"
-    else
-        warning "Tidak bisa deteksi socket dari vhost lama, pakai default: ${FPM_SOCK}"
-    fi
-else
-    info "Vhost lama tidak ada, pakai socket default: ${FPM_SOCK}"
-fi
-
-# ════════════════════════════════════════════════════════════
-#  STEP 2: Backup .env sebelum diubah
-# ════════════════════════════════════════════════════════════
-step "STEP 2: Backup .env"
+step "STEP 1: Backup .env"
 cp "$PROJECT_DIR/.env" "$PROJECT_DIR/.env.bak-${TIMESTAMP}"
 info "Backup tersimpan: ${PROJECT_DIR}/.env.bak-${TIMESTAMP}"
 
 # ════════════════════════════════════════════════════════════
-#  STEP 3: Matikan vhost IP:port lama (unlink saja, file asli di
-#  sites-available TETAP ADA -- gampang di-restore kalau perlu:
-#  ln -sf OLD_NGINX_CONF /etc/nginx/sites-enabled/ lalu nginx reload)
+#  STEP 2: Vhost Nginx baru -- reverse proxy, vhost lama TIDAK
+#  disentuh sama sekali (tidak ada unlink/matikan apa pun).
 # ════════════════════════════════════════════════════════════
-step "STEP 3: Matikan vhost IP:port lama"
-OLD_ENABLED_LINK=""
-if [ -f "$OLD_NGINX_CONF" ]; then
-    for f in /etc/nginx/sites-enabled/*; do
-        [ -e "$f" ] || continue
-        if [ "$(readlink -f "$f" 2>/dev/null)" = "$(readlink -f "$OLD_NGINX_CONF")" ]; then
-            OLD_ENABLED_LINK="$f"
-            break
-        fi
-    done
-    if [ -n "$OLD_ENABLED_LINK" ]; then
-        rm -f "$OLD_ENABLED_LINK"
-        info "Vhost lama dimatikan (unlink ${OLD_ENABLED_LINK}). File asli tetap ada di ${OLD_NGINX_CONF}."
-    else
-        info "Vhost lama sudah tidak aktif di sites-enabled, tidak ada yang perlu dimatikan."
-    fi
-fi
-
-# ════════════════════════════════════════════════════════════
-#  STEP 4: Vhost baru berbasis domain -- file BARU, nama unik
-# ════════════════════════════════════════════════════════════
-step "STEP 4: Buat vhost domain baru"
+step "STEP 2: Buat vhost domain baru (reverse proxy)"
 if [ -f "$NEW_NGINX_CONF" ]; then
     warning "${NEW_NGINX_CONF} sudah ada -- TIDAK ditimpa (mungkin sudah diedit Certbot dari run sebelumnya). Skip pembuatan, lanjut ke validasi."
 else
@@ -163,81 +136,51 @@ server {
     listen 80;
     listen [::]:80;
     server_name ${DOMAIN};
-    root ${PROJECT_DIR}/public;
-    index index.php;
 
     add_header X-Frame-Options "SAMEORIGIN";
     add_header X-Content-Type-Options "nosniff";
-    charset utf-8;
 
     client_max_body_size 20M;
 
     location / {
-        try_files \$uri \$uri/ /index.php?\$query_string;
+        proxy_pass http://127.0.0.1:${APP_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header X-Forwarded-Host \$host;
     }
-
-    location = /favicon.ico { access_log off; log_not_found off; }
-    location = /robots.txt  { access_log off; log_not_found off; }
-    error_page 404 /index.php;
-
-    location ~ \.php$ {
-        fastcgi_pass ${FPM_SOCK};
-        fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
-        include fastcgi_params;
-        fastcgi_hide_header X-Powered-By;
-    }
-
-    location ~ /\.(?!well-known).* { deny all; }
 }
 NGINXCONF
     info "Vhost baru dibuat: ${NEW_NGINX_CONF}"
 fi
 ln -sf "$NEW_NGINX_CONF" "/etc/nginx/sites-enabled/${DOMAIN}"
 
-# nginx -t WAJIB lulus. Kalau gagal: restore vhost lama supaya
-# aplikasi tetap bisa diakses (via IP:port) selagi error dibetulkan,
-# baru exit.
+# nginx -t WAJIB lulus. Kalau gagal: vhost BARU dihapus lagi -- vhost
+# emr-klinik lama TIDAK PERNAH disentuh sepanjang proses ini, jadi
+# tidak ada apa pun yang perlu di-restore.
 if ! nginx -t 2>&1; then
-    warning "nginx -t GAGAL -- mengembalikan vhost lama supaya aplikasi tetap bisa diakses."
+    warning "nginx -t GAGAL -- vhost baru dihapus lagi. Vhost emr-klinik lama tidak pernah disentuh, aplikasi tetap jalan normal di http://<IP>:${APP_PORT}/."
     rm -f "/etc/nginx/sites-enabled/${DOMAIN}"
-    if [ -n "$OLD_ENABLED_LINK" ]; then
-        ln -sf "$OLD_NGINX_CONF" "$OLD_ENABLED_LINK"
-        nginx -t && systemctl reload nginx
-        info "Vhost lama berhasil dikembalikan, aplikasi tetap bisa diakses seperti semula."
-    fi
     error "Perbaiki error nginx -t di atas (cek ${NEW_NGINX_CONF}), lalu jalankan ulang domain.sh."
 fi
 systemctl reload nginx
-info "nginx -t lulus, reload OK. Akses IP:port lama sudah TIDAK aktif."
+info "nginx -t lulus, reload OK."
 
-step "STEP 4b: Tes HTTP (sebelum SSL)"
+step "STEP 2b: Tes HTTP lewat domain (sebelum SSL)"
 sleep 1
 HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://${DOMAIN}" || echo "000")
 if [ "$HTTP_CODE" = "000" ]; then
     warning "Tidak bisa curl http://${DOMAIN} dari server ini (mungkin DNS belum propagasi) -- lanjut ke SSL, tes manual dari luar nanti."
 else
-    info "http://${DOMAIN} merespons HTTP ${HTTP_CODE}."
+    info "http://${DOMAIN} merespons HTTP ${HTTP_CODE} (lewat reverse proxy)."
 fi
 
 # ════════════════════════════════════════════════════════════
-#  STEP 5: Firewall
+#  STEP 3: SSL (Certbot)
 # ════════════════════════════════════════════════════════════
-step "STEP 5: Firewall"
-if command -v ufw >/dev/null 2>&1; then
-    if ufw status | grep -qi "Nginx Full"; then
-        info "Rule 'Nginx Full' (80/443) sudah ada."
-    else
-        ufw allow 'Nginx Full' >/dev/null 2>&1 || warning "Gagal menambah rule ufw -- cek manual: sudo ufw allow 'Nginx Full'"
-        info "Rule 'Nginx Full' ditambahkan."
-    fi
-else
-    warning "ufw tidak terpasang -- pastikan firewall VPS (mis. provider-level) sudah izinkan port 80/443."
-fi
-
-# ════════════════════════════════════════════════════════════
-#  STEP 6: SSL (Certbot)
-# ════════════════════════════════════════════════════════════
-step "STEP 6: SSL (Let's Encrypt)"
+step "STEP 3: SSL (Let's Encrypt)"
 if grep -q "listen 443" "$NEW_NGINX_CONF" 2>/dev/null; then
     info "Vhost sudah punya blok 443 -- SSL sepertinya sudah terpasang, skip certbot."
 else
@@ -247,15 +190,15 @@ else
     fi
     if command -v certbot >/dev/null 2>&1; then
         certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "$LETSENCRYPT_EMAIL" --redirect \
-            || warning "Certbot gagal (biasanya DNS belum propagasi) -- domain tetap bisa diakses via HTTP, jalankan manual nanti: sudo certbot --nginx -d ${DOMAIN}"
+            || warning "Certbot gagal (biasanya DNS belum propagasi, atau proxy status di Cloudflare belum 'DNS only') -- domain tetap bisa diakses via HTTP, jalankan manual nanti: sudo certbot --nginx -d ${DOMAIN}"
     fi
 fi
 
 # ════════════════════════════════════════════════════════════
-#  STEP 7: Update .env -- HANYA config, TIDAK ada migrate/seed/
+#  STEP 4: Update .env -- HANYA config, TIDAK ada migrate/seed/
 #  composer/npm, database & versi aplikasi tidak disentuh.
 # ════════════════════════════════════════════════════════════
-step "STEP 7: Update .env (APP_URL, APP_ENV, APP_DEBUG)"
+step "STEP 4: Update .env (APP_URL, APP_ENV, APP_DEBUG)"
 cd "$PROJECT_DIR"
 sed -i "s|APP_URL=.*|APP_URL=https://${DOMAIN}|" .env
 sed -i "s|APP_ENV=.*|APP_ENV=production|" .env
@@ -269,7 +212,7 @@ info "APP_URL -> https://${DOMAIN}"
 info "APP_ENV=production, APP_DEBUG=false (WAJIB utk domain publik -- lihat catatan di awal file ini)."
 info "SESSION_SECURE_COOKIE=true (cookie sesi cuma lewat HTTPS)."
 
-step "STEP 8: Rebuild config cache (TIDAK ada migrate/seed)"
+step "STEP 5: Rebuild config cache (TIDAK ada migrate/seed)"
 php"${PHP_VERSION}" artisan config:clear
 php"${PHP_VERSION}" artisan config:cache
 systemctl reload "php${PHP_VERSION}-fpm"
@@ -282,15 +225,17 @@ echo -e "║        ${GREEN}DOMAIN SETUP SELESAI!${NC}                     ║"
 echo "╚══════════════════════════════════════════════╝"
 echo ""
 echo "  URL baru    : https://${DOMAIN}"
-echo "  Direktori   : ${PROJECT_DIR}  (kode & database TIDAK diubah)"
+echo "  Arsitektur  : Nginx (domain) -> proxy_pass -> 127.0.0.1:${APP_PORT} (vhost lama, tidak diubah)"
 echo "  Backup .env : ${PROJECT_DIR}/.env.bak-${TIMESTAMP}"
 echo ""
-echo "  Akses IP:port LAMA sudah TIDAK aktif (vhost di-unlink, file"
-echo "  aslinya masih ada di ${OLD_NGINX_CONF}). Kalau perlu kembali ke"
-echo "  IP:port -- jalankan: sudo bash rollback_domain.sh"
+echo "  Akses http://<IP>:${APP_PORT}/ MASIH AKTIF (sengaja tidak ditutup,"
+echo "  jalur cadangan). Kalau perlu rollback penuh -- jalankan:"
+echo "    sudo bash rollback_domain.sh"
 echo ""
 echo "  Langkah berikutnya:"
 echo "    1. Buka https://${DOMAIN} di browser, pastikan login & data lama masih utuh."
-echo "    2. Update aplikasi berikutnya cukup: cd ${PROJECT_DIR} && sudo bash update.sh"
-echo "       (domain.sh ini TIDAK perlu dijalankan lagi untuk update rutin)."
+echo "    2. Setelah stabil beberapa hari, boleh tutup akses publik ke port"
+echo "       ${APP_PORT}: sudo ufw delete allow ${APP_PORT}"
+echo "    3. Kalau rencananya proxy Cloudflare diaktifkan (oranye) nanti,"
+echo "       pastikan dulu mode SSL/TLS di Cloudflare = Full atau Full (strict)."
 echo ""
