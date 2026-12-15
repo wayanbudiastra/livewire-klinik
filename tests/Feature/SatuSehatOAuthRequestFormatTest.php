@@ -6,6 +6,7 @@ use App\Models\ConfigSatuSehat;
 use App\Services\SatuSehat\SatuSehatIhsService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -35,7 +36,7 @@ class SatuSehatOAuthRequestFormatTest extends TestCase
         // langsung supaya config() konsisten menemukannya.
         ConfigSatuSehat::query()->delete();
 
-        $cfg = new ConfigSatuSehat();
+        $cfg = new ConfigSatuSehat;
         $cfg->id = 1;
         $cfg->is_active = true;
         $cfg->environment = 'sandbox';
@@ -90,5 +91,90 @@ class SatuSehatOAuthRequestFormatTest extends TestCase
         $this->expectException(\RuntimeException::class);
 
         app(SatuSehatIhsService::class)->getAccessToken();
+    }
+
+    // ── Cache token lintas request (fix rate-limit 429 di endpoint accesstoken) ──
+
+    /**
+     * Sebelum perbaikan ini, token CUMA di-cache di property instance --
+     * setiap instance SatuSehatIhsService baru (mis. tiap klik "Get IHS"
+     * terpisah, tiap request PHP baru) selalu minta token baru ke SatuSehat,
+     * memboroskan kuota endpoint accesstoken yang rate limit-nya ketat
+     * (dibuktikan manual: Postman kena 429 di percobaan generate token
+     * production PERTAMA setelah aplikasi dipakai testing berulang).
+     */
+    public function test_token_dicache_lintas_instance_service_tidak_minta_baru_tiap_kali(): void
+    {
+        $this->buatConfig();
+
+        // Sequence 2 respons berbeda dalam SATU Http::fake() -- kalau cache
+        // benar-benar dipakai, instance kedua TIDAK akan pernah sampai minta
+        // item sequence kedua ('token-kedua-seharusnya-tidak-dipakai').
+        Http::fake([
+            '*/accesstoken*' => Http::sequence()
+                ->push(['access_token' => 'token-pertama', 'expires_in' => 3600], 200)
+                ->push(['access_token' => 'token-kedua-seharusnya-tidak-dipakai'], 200),
+        ]);
+
+        $token1 = (new SatuSehatIhsService)->getAccessToken();
+        $this->assertSame('token-pertama', $token1);
+
+        // Instance BARU (bukan instance yang sama) -- mensimulasikan request
+        // PHP terpisah (klik "Get IHS" lain kali).
+        $token2 = (new SatuSehatIhsService)->getAccessToken();
+
+        $this->assertSame('token-pertama', $token2, 'Instance baru harus reuse token dari cache, bukan minta baru ke SatuSehat');
+        Http::assertSentCount(1); // cuma 1x panggilan ke accesstoken dari kedua instance di atas
+    }
+
+    public function test_reset_token_menghapus_cache_sehingga_token_baru_diminta_ulang(): void
+    {
+        $this->buatConfig();
+
+        Http::fake([
+            '*/accesstoken*' => Http::sequence()
+                ->push(['access_token' => 'token-lama'], 200)
+                ->push(['access_token' => 'token-baru'], 200),
+        ]);
+
+        $service = new SatuSehatIhsService;
+        $this->assertSame('token-lama', $service->getAccessToken());
+
+        $service->resetToken();
+
+        $token = (new SatuSehatIhsService)->getAccessToken();
+
+        $this->assertSame('token-baru', $token, 'Setelah resetToken(), cache harus ikut terhapus -- bukan cuma property instance');
+        Http::assertSentCount(2); // kalau cache tidak ikut dihapus, hanya 1x request yg terjadi (item sequence kedua tidak pernah diminta)
+    }
+
+    public function test_token_tersimpan_di_cache_key_per_environment(): void
+    {
+        $this->buatConfig(); // environment = 'sandbox'
+
+        Http::fake([
+            '*/accesstoken*' => Http::response(['access_token' => 'token-uji', 'expires_in' => 3600], 200),
+        ]);
+
+        (new SatuSehatIhsService)->getAccessToken();
+
+        $this->assertSame('token-uji', Cache::get('satusehat.access_token.sandbox'));
+        $this->assertNull(Cache::get('satusehat.access_token.production'), 'Cache key production tidak boleh ikut terisi oleh token sandbox');
+    }
+
+    public function test_token_tanpa_expires_in_tetap_tersimpan_dengan_fallback_ttl(): void
+    {
+        $this->buatConfig();
+
+        // Response tanpa field expires_in sama sekali -- pastikan tidak error
+        // dan tetap pakai fallback TTL (3000 detik, lihat komentar service).
+        Http::fake([
+            '*/accesstoken*' => Http::response(['access_token' => 'token-tanpa-expires'], 200),
+        ]);
+
+        $token = (new SatuSehatIhsService)->getAccessToken();
+
+        $this->assertSame('token-tanpa-expires', $token);
+        $this->assertSame('token-tanpa-expires', Cache::get('satusehat.access_token.sandbox'));
     }
 }

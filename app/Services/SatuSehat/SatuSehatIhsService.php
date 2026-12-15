@@ -7,6 +7,7 @@ use App\Models\Dokter;
 use App\Models\Pasien;
 use App\Models\Perawat;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 class SatuSehatIhsService
@@ -17,7 +18,20 @@ class SatuSehatIhsService
 
     /**
      * Ambil access token dari SatuSehat OAuth2.
-     * Di-cache di property untuk satu sesi bulk fetch.
+     *
+     * Di-cache DUA lapis: property (hemat panggilan Cache berulang dalam
+     * satu bulk fetch) DAN Laravel Cache (persisten lintas request) --
+     * sesuai CLAUDE.md §7 "Token OAuth di-cache sampai habis masa
+     * berlakunya". Sebelumnya CUMA di-cache di property, yang berarti
+     * token baru diminta ulang dari SatuSehat di SETIAP klik "Get IHS"
+     * (tiap klik = request PHP baru = instance service baru) -- memboroskan
+     * kuota endpoint accesstoken (yang rate limit-nya ketat) dan bisa
+     * memicu 429 walau baru dites beberapa kali berturut-turut (dibuktikan
+     * manual: Postman kena 429 di percobaan generate token PERTAMA setelah
+     * aplikasi dipakai testing berulang).
+     *
+     * Key cache dipisah per environment (sandbox/production) karena
+     * kredensial & tokennya memang berbeda.
      *
      * @throws \RuntimeException jika login gagal
      */
@@ -28,6 +42,15 @@ class SatuSehatIhsService
         }
 
         $config   = ConfigSatuSehat::config();
+        $cacheKey = "satusehat.access_token.{$config->environment}";
+
+        $cached = Cache::get($cacheKey);
+        if ($cached) {
+            $this->accessToken = $cached;
+
+            return $this->accessToken;
+        }
+
         $clientId = $config->getClientId();
         $secret   = $config->getClientSecret();
         $authUrl  = $config->getAuthUrl();
@@ -68,6 +91,15 @@ class SatuSehatIhsService
 
         $this->accessToken = $data['access_token'];
 
+        // SatuSehat biasanya mengembalikan expires_in dalam detik (umumnya
+        // 3599/3600 = 1 jam). Fallback 3000 detik kalau field ini ternyata
+        // tidak ada di response. Buffer 5 menit (300 detik) sebelum
+        // kedaluwarsa sungguhan supaya tidak ada request yang memakai token
+        // yang baru saja expired di tengah jalan.
+        $expiresIn = (int) ($data['expires_in'] ?? 3000);
+        $ttl       = max(60, $expiresIn - 300);
+        Cache::put($cacheKey, $this->accessToken, $ttl);
+
         return $this->accessToken;
     }
 
@@ -75,6 +107,9 @@ class SatuSehatIhsService
     public function resetToken(): void
     {
         $this->accessToken = null;
+
+        $config = ConfigSatuSehat::config();
+        Cache::forget("satusehat.access_token.{$config->environment}");
     }
 
     // ── Fetch IHS Pasien ────────────────────────────────────────
