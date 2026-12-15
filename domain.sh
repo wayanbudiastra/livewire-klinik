@@ -35,7 +35,9 @@
 #     tersentuh sama sekali sepanjang proses ini.
 #  3. SSL via Certbot.
 #  4. Update .env: APP_URL ke domain, APP_ENV=production,
-#     APP_DEBUG=false, SESSION_SECURE_COOKIE=true.
+#     APP_DEBUG=false. SESSION_SECURE_COOKIE SENGAJA tidak dipaksa
+#     true (dibiarkan auto per-request) -- lihat catatan di STEP 4,
+#     karena IP:APP_PORT (HTTP) sengaja masih jadi jalur cadangan.
 #  5. config:cache ulang -- TIDAK ada migrate/seed/composer/npm.
 #
 #  CARA PAKAI:
@@ -203,14 +205,24 @@ cd "$PROJECT_DIR"
 sed -i "s|APP_URL=.*|APP_URL=https://${DOMAIN}|" .env
 sed -i "s|APP_ENV=.*|APP_ENV=production|" .env
 sed -i "s|APP_DEBUG=.*|APP_DEBUG=false|" .env
-if grep -q "^SESSION_SECURE_COOKIE=" .env; then
-    sed -i "s|^SESSION_SECURE_COOKIE=.*|SESSION_SECURE_COOKIE=true|" .env
-else
-    echo "SESSION_SECURE_COOKIE=true" >> .env
-fi
+# SESSION_SECURE_COOKIE SENGAJA TIDAK dipaksa true di sini. .env ini
+# dipakai bersama oleh DUA jalur akses sekaligus (domain HTTPS, DAN
+# IP:APP_PORT via HTTP yang sengaja dibiarkan terbuka sbg cadangan --
+# lihat STEP 2/"TIDAK melakukan" di atas). Kalau dipaksa true, cookie
+# sesi dapat atribut Secure -> browser MENOLAK kirim/simpan cookie itu
+# lewat HTTP biasa -> login via IP:APP_PORT langsung 419 PAGE EXPIRED
+# (CSRF/session tidak pernah nyambung), padahal login via domain HTTPS
+# baik2 saja. Dibiarkan TIDAK di-set (null) di .env supaya Laravel
+# auto-deteksi per-request (lihat config/session.php: 'secure' =>
+# env('SESSION_SECURE_COOKIE'), dan vendor/symfony/http-foundation/
+# Cookie.php: secure null = ikut skema request saat itu) -- otomatis
+# benar utk HTTPS lewat domain MAUPUN HTTP lewat IP:APP_PORT, dan tetap
+# benar nanti kalau IP:APP_PORT sudah ditutup (semua request lewat
+# proxy akan terdeteksi HTTPS lewat trustProxies + X-Forwarded-Proto).
+sed -i "/^SESSION_SECURE_COOKIE=/d" .env
 info "APP_URL -> https://${DOMAIN}"
 info "APP_ENV=production, APP_DEBUG=false (WAJIB utk domain publik -- lihat catatan di awal file ini)."
-info "SESSION_SECURE_COOKIE=true (cookie sesi cuma lewat HTTPS)."
+info "SESSION_SECURE_COOKIE dibiarkan tidak di-set (auto per-request) -- supaya login via IP:${APP_PORT} (HTTP, jalur cadangan) tidak kena 419."
 
 step "STEP 5: Publish aset Livewire (hindari 404 livewire.min.js)"
 # Livewire default-nya mendaftarkan URL asetnya lewat ROUTE PHP yang
