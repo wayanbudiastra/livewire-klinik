@@ -173,6 +173,20 @@
                         class="flex items-center gap-1 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-200">
                         + Tambah Item Manual
                     </button>
+                    @if (count($this->resepTerkonfirmasiList))
+                    <a href="{{ route('kasir.billing.etiket', $this->invoice->id) }}" target="_blank"
+                        class="flex items-center gap-1 rounded-lg bg-emerald-100 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-200">
+                        <svg class="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a1 1 0 001-1v-4a1 1 0 00-1-1H9a1 1 0 00-1 1v4a1 1 0 001 1zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                        </svg>
+                        Cetak Etiket
+                    </a>
+                    @else
+                    <span class="text-[11px] italic text-gray-400" title="Cetak etiket tersedia setelah resep dikonfirmasi apoteker di menu Farmasi">
+                        Etiket: belum ada resep terkonfirmasi
+                    </span>
+                    @endif
                 </div>
                 @endif
             </div>

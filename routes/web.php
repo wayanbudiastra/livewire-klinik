@@ -221,6 +221,23 @@ Route::middleware(['auth', 'active'])->group(function () {
             $service = app(\App\Services\Kasir\CetakInvoiceService::class);
             return $service->cetak($billing, auth()->id());
         })->name('billing.cetak');
+
+        // Cetak etiket obat (resep non-racikan yang SUDAH dikonfirmasi apoteker)
+        // supaya kasir tidak perlu bolak-balik ke menu Farmasi. Racikan SENGAJA
+        // tidak diikutkan -- tetap dicetak dari Farmasi (lihat keputusan
+        // "racikan hold" di TagihanPasien.php).
+        Route::get('/billing/{billing}/etiket', function (\App\Models\Invoice $billing) {
+            $billing->load('kunjungan.pasien');
+            $resepList = \App\Models\Resep::query()
+                ->where('kunjungan_id', $billing->kunjungan_id)
+                ->where('is_locked', true)
+                ->whereDoesntHave('racikan')
+                ->with('itemResep.barang:id,nama,satuan')
+                ->orderBy('id')
+                ->get();
+
+            return view('kasir.etiket-print', compact('billing', 'resepList'));
+        })->name('billing.etiket');
     });
 
     // ── Laporan ─────────────────────────────────────────────
