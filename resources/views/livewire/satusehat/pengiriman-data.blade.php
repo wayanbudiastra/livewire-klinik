@@ -201,8 +201,20 @@
                 <div class="w-56 text-sm">{{ $p->nama }} <span class="text-xs text-gray-400">({{ $p->kode }})</span></div>
                 <input type="text" wire:model="lokasi.{{ $p->id }}" maxlength="64" placeholder="Location ID"
                        class="form-input font-mono flex-1 min-w-[12rem]">
+                <button type="button" wire:click="cekLocation({{ $p->id }})" wire:loading.attr="disabled" wire:target="cekLocation({{ $p->id }})"
+                        class="btn-secondary text-xs">Cek ke SATUSEHAT</button>
                 <button type="button" wire:click="simpanLocation({{ $p->id }})" wire:loading.attr="disabled"
                         class="btn-secondary text-xs">Simpan</button>
+                @if(isset($hasilCekLokasi[$p->id]))
+                    @php $cek = $hasilCekLokasi[$p->id]; @endphp
+                    <div class="w-full text-xs rounded px-2 py-1 {{ ! $cek['ok'] || ! ($cek['cocok_org'] ?? false) ?'bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300' }}">
+                        @if($cek['ok'])
+                            <strong>{{ $cek['nama'] }}</strong>@if($cek['status']) · status {{ $cek['status'] }}@endif — {{ $cek['pesan'] }}
+                        @else
+                            {{ $cek['pesan'] }}
+                        @endif
+                    </div>
+                @endif
             </div>
             @empty
             <p class="text-sm text-gray-400">Belum ada poli aktif.</p>

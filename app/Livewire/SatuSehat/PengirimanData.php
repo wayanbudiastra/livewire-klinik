@@ -10,6 +10,7 @@ use App\Models\SatuSehatCondition;
 use App\Models\SatuSehatId;
 use App\Models\SatuSehatLog;
 use App\Services\SatuSehat\PengirimanKunjunganService;
+use App\Services\SatuSehat\SatuSehatClient;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
@@ -54,6 +55,9 @@ class PengirimanData extends Component
     public ?int $logKunjunganId = null;
 
     public ?string $pesanAksi = null;
+
+    /** @var array<int, array<string, mixed>>  poli_id => hasil cekLocation() terakhir */
+    public array $hasilCekLokasi = [];
 
     public function mount(): void
     {
@@ -304,6 +308,67 @@ class PengirimanData extends Component
         }
 
         $this->dispatch('notify', type: 'success', message: 'Location ID poli disimpan.');
+    }
+
+    /**
+     * Cek Location ID yang sedang diisi ke SATUSEHAT (GET Location/{id}). Tidak menyimpan
+     * apa pun. Hasilnya: nama Location, dan apakah Location itu milik Organization faskes.
+     */
+    public function cekLocation(int $poliId): void
+    {
+        $this->authorize('satusehat.kirim');
+
+        unset($this->hasilCekLokasi[$poliId]);
+
+        $id = trim((string) ($this->lokasi[$poliId] ?? ''));
+
+        if ($id === '') {
+            $this->dispatch('notify', type: 'warning', message: 'Isi Location ID dulu sebelum dicek.');
+
+            return;
+        }
+
+        if (! preg_match('/^[A-Za-z0-9-]{1,64}$/', $id)) {
+            $this->dispatch('notify', type: 'error', message: 'Format Location ID tidak valid.');
+
+            return;
+        }
+
+        try {
+            ConfigSatuSehat::pastikanSiapKirim($this->environment);
+        } catch (\RuntimeException $e) {
+            $this->dispatch('notify', type: 'error', message: $e->getMessage());
+
+            return;
+        }
+
+        $hasil = app(SatuSehatClient::class)->get("Location/{$id}");
+
+        if (! $hasil['ok']) {
+            $this->hasilCekLokasi[$poliId] = [
+                'ok' => false,
+                'pesan' => $hasil['kategori'] === 'tidak_ditemukan'
+                    ? 'Location ID tidak ditemukan di environment '.strtoupper($this->environment).'.'
+                    : 'Gagal menghubungi SATUSEHAT: '.($hasil['pesan'] ?? $hasil['kategori']),
+            ];
+
+            return;
+        }
+
+        $nama = $hasil['body']['name'] ?? null;
+        $orgDiLocation = $hasil['body']['managingOrganization']['reference'] ?? null;
+        $orgFaskes = ConfigSatuSehat::config()->organization_id;
+        $cocokOrg = $orgFaskes && $orgDiLocation === 'Organization/'.$orgFaskes;
+
+        $this->hasilCekLokasi[$poliId] = [
+            'ok' => true,
+            'nama' => $nama ?? '(tanpa nama)',
+            'status' => $hasil['body']['status'] ?? null,
+            'cocok_org' => $cocokOrg,
+            'pesan' => $cocokOrg
+                ? 'Location ditemukan dan milik Organization faskes ini.'
+                : 'Location ditemukan, TAPI managingOrganization-nya ('.($orgDiLocation ?? 'kosong').') tidak sama dengan Organization ID faskes. Periksa lagi sebelum dipakai.',
+        ];
     }
 
     public function kirimUlang(int $kunjunganId): void

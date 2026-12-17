@@ -18,6 +18,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -32,6 +33,8 @@ class SatuSehatPengirimanDataTest extends TestCase
     use DatabaseTransactions;
 
     private const NIK_PASIEN = '3271010101900099';
+
+    private const ORG = '11111111-2222-3333-4444-555555555555';
 
     private function aktifkan(bool $otomatis = false, string $env = 'sandbox'): void
     {
@@ -355,5 +358,114 @@ class SatuSehatPengirimanDataTest extends TestCase
 
         $this->assertCount(1, $logs);
         $this->assertSame('milik A', $logs->first()->response_ringkas['pesan']);
+    }
+
+    // ── Cek Location ke SATUSEHAT ──────────────────────────────
+
+    private function fakeLocation(array $body, int $status = 200): void
+    {
+        Http::fake([
+            '*/accesstoken*' => Http::response(['access_token' => 'token-uji', 'expires_in' => 3600], 200),
+            '*/fhir-r4/v1/Location/*' => Http::response($body, $status),
+        ]);
+    }
+
+    private function poliUmum(): Poli
+    {
+        return Poli::firstOrCreate(['kode' => 'PU-TEST'], ['nama' => 'Poli Umum', 'is_active' => true]);
+    }
+
+    public function test_cek_location_menampilkan_nama_dan_menandai_cocok_organisasi(): void
+    {
+        $this->aktifkan();
+        $poli = $this->poliUmum();
+        $this->fakeLocation([
+            'resourceType' => 'Location', 'id' => '5000001', 'name' => 'Poli Umum RS Uji',
+            'status' => 'active', 'managingOrganization' => ['reference' => 'Organization/'.self::ORG],
+        ]);
+        $this->actingAs($this->admin());
+
+        $component = Livewire::test(PengirimanData::class)
+            ->set("lokasi.{$poli->id}", '5000001')
+            ->call('cekLocation', $poli->id);
+
+        $cek = $component->instance()->hasilCekLokasi[$poli->id];
+        $this->assertTrue($cek['ok']);
+        $this->assertSame('Poli Umum RS Uji', $cek['nama']);
+        $this->assertTrue($cek['cocok_org']);
+        $component->assertSee('Poli Umum RS Uji');
+
+        // Cek hanya membaca; tidak ada yang tersimpan.
+        $this->assertNull(SatuSehatId::untuk(SatuSehatId::ENTITY_POLI, $poli->id, 'sandbox'));
+    }
+
+    public function test_cek_location_menandai_jika_organisasi_tidak_sama_dengan_faskes(): void
+    {
+        $this->aktifkan();
+        $poli = $this->poliUmum();
+        $this->fakeLocation([
+            'resourceType' => 'Location', 'id' => '5000002', 'name' => 'Lokasi Klinik Lain',
+            'managingOrganization' => ['reference' => 'Organization/ORG-LAIN'],
+        ]);
+        $this->actingAs($this->admin());
+
+        $cek = Livewire::test(PengirimanData::class)
+            ->set("lokasi.{$poli->id}", '5000002')
+            ->call('cekLocation', $poli->id)
+            ->instance()->hasilCekLokasi[$poli->id];
+
+        $this->assertTrue($cek['ok']);
+        $this->assertFalse($cek['cocok_org']);
+        $this->assertStringContainsString('tidak sama', $cek['pesan']);
+    }
+
+    public function test_cek_location_tidak_ditemukan_memberi_pesan_jelas(): void
+    {
+        $this->aktifkan();
+        $poli = $this->poliUmum();
+        $this->fakeLocation(['resourceType' => 'OperationOutcome'], 404);
+        $this->actingAs($this->admin());
+
+        $cek = Livewire::test(PengirimanData::class)
+            ->set("lokasi.{$poli->id}", '9999999')
+            ->call('cekLocation', $poli->id)
+            ->instance()->hasilCekLokasi[$poli->id];
+
+        $this->assertFalse($cek['ok']);
+        $this->assertStringContainsString('tidak ditemukan', $cek['pesan']);
+    }
+
+    public function test_cek_location_tanpa_id_atau_format_salah_tidak_memanggil_satusehat(): void
+    {
+        $this->aktifkan();
+        $poli = $this->poliUmum();
+        Http::fake();
+        $this->actingAs($this->admin());
+
+        Livewire::test(PengirimanData::class)
+            ->set("lokasi.{$poli->id}", '')
+            ->call('cekLocation', $poli->id);
+
+        Livewire::test(PengirimanData::class)
+            ->set("lokasi.{$poli->id}", '5000001/../x')
+            ->call('cekLocation', $poli->id);
+
+        Http::assertNothingSent();
+    }
+
+    public function test_cek_location_saat_integrasi_nonaktif_tidak_memanggil_satusehat(): void
+    {
+        $this->aktifkan();
+        ConfigSatuSehat::query()->update(['is_active' => false]);
+        ConfigSatuSehat::clearCache();
+        $poli = $this->poliUmum();
+        Http::fake();
+        $this->actingAs($this->admin());
+
+        Livewire::test(PengirimanData::class)
+            ->set("lokasi.{$poli->id}", '5000001')
+            ->call('cekLocation', $poli->id);
+
+        Http::assertNothingSent();
     }
 }
