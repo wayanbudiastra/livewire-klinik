@@ -276,8 +276,8 @@ final class PengirimanKunjunganService
     }
 
     /**
-     * Jadwalkan pengiriman saat pemeriksaan selesai.
-     * Rantai: Encounter (tanpa diagnosa) -> Condition per diagnosa -> Encounter + diagnosa.
+     * Jadwalkan pengiriman otomatis saat pemeriksaan selesai. Hanya jika saklar
+     * kirim_otomatis ON dan integrasi aktif.
      */
     public function jadwalkanSelesai(Kunjungan $kunjungan): void
     {
@@ -287,9 +287,8 @@ final class PengirimanKunjunganService
 
         $environment = $this->environmentAktif();
 
-        // Encounter sudah pernah terkirim (mis. percobaan ulang): cukup sinkronkan diagnosa.
-        if (SatuSehatId::untuk(SatuSehatId::ENTITY_KUNJUNGAN, $kunjungan->id, $environment)?->status === SatuSehatId::STATUS_SENT) {
-            $this->jadwalkanRevisiDiagnosa($kunjungan);
+        if ($this->encounterSudahTerkirim($kunjungan, $environment)) {
+            $this->susunRevisi($kunjungan, $environment, manual: false);
 
             return;
         }
@@ -301,17 +300,7 @@ final class PengirimanKunjunganService
             return;
         }
 
-        $sinkron = $this->sinkronkanDiagnosa($kunjungan, $environment);
-
-        $rantai = [new KirimEncounterJob($kunjungan->id, $environment)];
-        foreach ($sinkron['kirim'] as $dxId) {
-            $rantai[] = new KirimConditionJob($dxId, $environment);
-        }
-        if ($sinkron['kirim'] !== []) {
-            $rantai[] = new SelesaikanEncounterJob($kunjungan->id, $environment);
-        }
-
-        Bus::chain($rantai)->onQueue('satusehat')->dispatch();
+        $this->susunBaru($kunjungan, $environment, manual: false);
     }
 
     /**
@@ -327,24 +316,102 @@ final class PengirimanKunjunganService
 
         $environment = $this->environmentAktif();
 
-        if (SatuSehatId::untuk(SatuSehatId::ENTITY_KUNJUNGAN, $kunjungan->id, $environment)?->status !== SatuSehatId::STATUS_SENT) {
+        if (! $this->encounterSudahTerkirim($kunjungan, $environment)) {
             return;
         }
 
+        $this->susunRevisi($kunjungan, $environment, manual: false);
+    }
+
+    /**
+     * Kirim ulang manual dari halaman Pengiriman Data. Tidak dibatasi saklar
+     * kirim_otomatis (itu hanya untuk pengiriman otomatis), tetapi environment
+     * dan integrasi tetap dijaga.
+     *
+     * @return array{ok: bool, pesan: string}
+     *
+     * @throws RuntimeException jika integrasi tidak aktif atau environment tidak cocok
+     */
+    public function kirimManual(Kunjungan $kunjungan): array
+    {
+        $environment = $this->environmentAktif();
+        ConfigSatuSehat::pastikanSiapKirim($environment);
+
+        if ($kunjungan->status === 'dibatalkan') {
+            return ['ok' => false, 'pesan' => 'Kunjungan dibatalkan tidak dikirim.'];
+        }
+
+        if (! $kunjungan->completed_at) {
+            return ['ok' => false, 'pesan' => 'Pemeriksaan belum selesai, belum bisa dikirim.'];
+        }
+
+        if ($this->encounterSudahTerkirim($kunjungan, $environment)) {
+            $adaYangDikirim = $this->susunRevisi($kunjungan, $environment, manual: true);
+
+            return $adaYangDikirim
+                ? ['ok' => true, 'pesan' => 'Pengiriman diperbarui dijadwalkan.']
+                : ['ok' => true, 'pesan' => 'Tidak ada perubahan diagnosa yang perlu dikirim.'];
+        }
+
+        $kurang = $this->prasyarat($kunjungan, $environment);
+        if ($kurang) {
+            $this->tandaiBlokir($kunjungan, $environment, $kurang);
+
+            return ['ok' => false, 'pesan' => 'Belum lengkap: '.implode(', ', $kurang).'.'];
+        }
+
+        $this->susunBaru($kunjungan, $environment, manual: true);
+
+        return ['ok' => true, 'pesan' => 'Pengiriman dijadwalkan.'];
+    }
+
+    /** Encounter kunjungan sudah berstatus sent di environment ini. */
+    private function encounterSudahTerkirim(Kunjungan $kunjungan, string $environment): bool
+    {
+        return SatuSehatId::untuk(SatuSehatId::ENTITY_KUNJUNGAN, $kunjungan->id, $environment)?->status === SatuSehatId::STATUS_SENT;
+    }
+
+    /**
+     * Rantai pengiriman pertama: Encounter (tanpa diagnosa) -> Condition per diagnosa
+     * -> Encounter + diagnosa. Diasumsikan prasyarat sudah diperiksa pemanggil.
+     */
+    private function susunBaru(Kunjungan $kunjungan, string $environment, bool $manual): void
+    {
+        $sinkron = $this->sinkronkanDiagnosa($kunjungan, $environment);
+
+        $rantai = [new KirimEncounterJob($kunjungan->id, $environment, $manual)];
+        foreach ($sinkron['kirim'] as $dxId) {
+            $rantai[] = new KirimConditionJob($dxId, $environment, $manual);
+        }
+        if ($sinkron['kirim'] !== []) {
+            $rantai[] = new SelesaikanEncounterJob($kunjungan->id, $environment, $manual);
+        }
+
+        Bus::chain($rantai)->onQueue('satusehat')->dispatch();
+    }
+
+    /**
+     * Rantai untuk Encounter yang sudah ada: kirim diagnosa yang berubah, lalu
+     * perbarui diagnosis[] Encounter. Mengembalikan false jika tidak ada yang perlu dikirim.
+     */
+    private function susunRevisi(Kunjungan $kunjungan, string $environment, bool $manual): bool
+    {
         $sinkron = $this->sinkronkanDiagnosa($kunjungan, $environment);
 
         if ($sinkron['kirim'] === [] && $sinkron['dihapus'] === 0) {
-            return;
+            return false;
         }
 
         $rantai = [];
         foreach ($sinkron['kirim'] as $dxId) {
-            $rantai[] = new KirimConditionJob($dxId, $environment);
+            $rantai[] = new KirimConditionJob($dxId, $environment, $manual);
         }
         // Diagnosa Encounter ikut diperbarui (termasuk saat ada yang dihapus dari SOAP).
-        $rantai[] = new SelesaikanEncounterJob($kunjungan->id, $environment);
+        $rantai[] = new SelesaikanEncounterJob($kunjungan->id, $environment, $manual);
 
         Bus::chain($rantai)->onQueue('satusehat')->dispatch();
+
+        return true;
     }
 
     /**

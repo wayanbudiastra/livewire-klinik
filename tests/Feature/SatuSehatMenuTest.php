@@ -40,8 +40,9 @@ class SatuSehatMenuTest extends TestCase
         $this->actingAs($admin);
 
         $this->get(route('satusehat.setup'))->assertOk();
+        // Halaman sudah bukan placeholder coming-soon lagi (tahap 5): cek judul halaman sungguhan.
         $this->get(route('satusehat.pengiriman'))->assertOk()
-            ->assertSee('Pengiriman Data SatuSehat');
+            ->assertSee('Pengiriman Data');
     }
 
     /** @test */

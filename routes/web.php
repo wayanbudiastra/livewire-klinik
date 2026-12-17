@@ -547,12 +547,11 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::prefix('satusehat')->name('satusehat.')->middleware('permission:pengaturan.satusehat')->group(function () {
         Route::get('/setup-ihs', fn () => view('pengaturan.satusehat'))->name('setup');
 
-        Route::get('/pengiriman-data', fn () => view('coming-soon', [
-            'modul'      => 'Pengiriman Data SatuSehat',
-            'deskripsi'  => 'Proses pengiriman data rekam medis (kunjungan, kondisi, resep, dan lainnya) ke platform SatuSehat Kementerian Kesehatan RI.',
-            'progress'   => 0,
-            'roadmap'    => ['Detail fungsional menyusul di PRD terpisah'],
-        ]))->name('pengiriman');
+        // Pengiriman Data (tahap 5). Aksi tulis di halaman ini dijaga juga di komponen
+        // (authorize 'satusehat.kirim'), jadi permission ini hanya gerbang halaman.
+        Route::get('/pengiriman-data', fn () => view('satusehat.pengiriman-data'))
+            ->middleware('permission:satusehat.kirim')
+            ->name('pengiriman');
     });
 
     // ── Keuangan ────────────────────────────────────────────
