@@ -6,6 +6,7 @@ use App\Models\ConfigSatuSehat;
 use App\Models\Dokter;
 use App\Models\Pasien;
 use App\Models\Perawat;
+use App\Models\SatuSehatId;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -167,6 +168,7 @@ class SatuSehatIhsService
             'ihs_synced_at' => now(),
             'ihs_error_msg' => $hasil['status'] !== 'ditemukan' ? $hasil['pesan'] : null,
         ]);
+        $this->catatSatuSehatId(SatuSehatId::ENTITY_PASIEN, $pasien->id, $hasil);
     }
 
     // ── Fetch IHS Dokter ────────────────────────────────────────
@@ -206,6 +208,7 @@ class SatuSehatIhsService
             'ihs_synced_at' => now(),
             'ihs_error_msg' => $hasil['status'] !== 'ditemukan' ? $hasil['pesan'] : null,
         ]);
+        $this->catatSatuSehatId(SatuSehatId::ENTITY_DOKTER, $dokter->id, $hasil);
     }
 
     // ── Fetch IHS Perawat (Nakkes) ──────────────────────────────
@@ -245,6 +248,31 @@ class SatuSehatIhsService
             'ihs_synced_at' => now(),
             'ihs_error_msg' => $hasil['status'] !== 'ditemukan' ? $hasil['pesan'] : null,
         ]);
+        $this->catatSatuSehatId(SatuSehatId::ENTITY_PERAWAT, $perawat->id, $hasil);
+    }
+
+    /**
+     * Tulis hasil IHS juga ke satusehat_ids untuk environment aktif (tahap 4,
+     * prd/pengiriman_data_satusehat.md §3a). Kolom ihs_* lama tetap diisi
+     * seperti biasa. Prasyarat pengiriman Encounter membaca tabel ini.
+     *
+     * @param  array{ihs_id: ?string, status: string, pesan: string}  $hasil
+     */
+    private function catatSatuSehatId(string $entityType, int $entityId, array $hasil): void
+    {
+        SatuSehatId::updateOrCreate(
+            [
+                'entity_type' => $entityType,
+                'entity_id' => $entityId,
+                'environment' => ConfigSatuSehat::config()->environment,
+            ],
+            [
+                'remote_id' => $hasil['ihs_id'],
+                'status' => $hasil['status'],
+                'synced_at' => now(),
+                'error_msg' => $hasil['status'] !== 'ditemukan' ? $hasil['pesan'] : null,
+            ],
+        );
     }
 
     // ── Core FHIR query ─────────────────────────────────────────

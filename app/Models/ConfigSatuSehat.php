@@ -10,7 +10,7 @@ class ConfigSatuSehat extends Model
     protected $table = 'config_satusehat';
 
     protected $fillable = [
-        'is_active', 'environment', 'organization_id',
+        'is_active', 'kirim_otomatis', 'environment', 'organization_id',
         'sandbox_client_id', 'sandbox_client_secret',
         'prod_client_id', 'prod_client_secret',
         'sandbox_last_ping_at', 'sandbox_last_ping_status',
@@ -78,6 +78,14 @@ class ConfigSatuSehat extends Model
         return $this->environment === 'production'
             ? $this->prod_client_secret
             : $this->sandbox_client_secret;
+    }
+
+    /** Saklar kirim otomatis aktif DAN integrasi aktif (tahap 4, prd §4.6). */
+    public static function kirimOtomatisAktif(): bool
+    {
+        $cfg = static::config();
+
+        return (bool) ($cfg->is_active && $cfg->kirim_otomatis);
     }
 
     /**

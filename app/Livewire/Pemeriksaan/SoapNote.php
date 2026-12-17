@@ -526,6 +526,18 @@ class SoapNote extends Component
             ])
             ->log('SOAP Note direvisi setelah finalisasi');
 
+        // Revisi diagnosa setelah Encounter terkirim ke SATUSEHAT (tahap 4).
+        // Gagal menjadwalkan tidak boleh menggagalkan revisi SOAP yang sudah tersimpan.
+        try {
+            app(\App\Services\SatuSehat\PengirimanKunjunganService::class)
+                ->jadwalkanRevisiDiagnosa($soap->kunjungan()->first());
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal menjadwalkan revisi diagnosa SATUSEHAT', [
+                'soap_note_id' => $soap->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
         $this->sedangRevisi = false;
         $this->alasanRevisi = '';
         $this->dispatch('notify', type: 'success', message: 'Revisi SOAP Note & Tanda Vital berhasil disimpan.');

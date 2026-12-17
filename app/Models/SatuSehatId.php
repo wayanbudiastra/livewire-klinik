@@ -39,6 +39,10 @@ class SatuSehatId extends Model
     /** Request terkirim tapi respons tidak diterima -- server mungkin sudah menyimpan. Wajib cek identifier sebelum POST ulang. */
     public const STATUS_TIMEOUT = 'timeout';
 
+    public const STATUS_BLOCKED_MASTER = 'blocked_master';
+
+    public const STATUS_PERLU_KOREKSI = 'perlu_koreksi';
+
     protected $fillable = [
         'entity_type', 'entity_id', 'environment', 'remote_id',
         'status', 'synced_at', 'error_msg',

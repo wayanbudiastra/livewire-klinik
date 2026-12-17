@@ -304,7 +304,28 @@ class KunjunganService
             ->causedBy(auth()->user())
             ->log('Pemeriksaan selesai');
 
+        // Pengiriman SATUSEHAT (tahap 4). Kegagalan menjadwalkan TIDAK boleh
+        // membatalkan penyelesaian pemeriksaan. Pengiriman hanya jalan kalau
+        // saklar kirim_otomatis ON (default OFF).
+        $this->jadwalkanSatuSehat(fn ($pengiriman) => $pengiriman->jadwalkanSelesai($kunjungan->fresh()), $kunjungan->id);
+
         return $kunjungan;
+    }
+
+    /**
+     * Jalankan penjadwalan SATUSEHAT tanpa pernah melempar ke pemanggil.
+     * Pengiriman adalah efek samping; penyelesaian kunjungan tidak boleh gagal karenanya.
+     */
+    private function jadwalkanSatuSehat(\Closure $aksi, int $kunjunganId): void
+    {
+        try {
+            $aksi(app(\App\Services\SatuSehat\PengirimanKunjunganService::class));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal menjadwalkan pengiriman SATUSEHAT', [
+                'kunjungan_id' => $kunjunganId,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     // ── Simpan Asesmen Perawat ────────────────────────────────
@@ -439,6 +460,9 @@ class KunjunganService
         }
 
         $kunjungan->update(['status' => 'dibatalkan']);
+
+        // Encounter yang sudah terkirim ke SATUSEHAT perlu dibatalkan manual (lihat tandaiBatal).
+        $this->jadwalkanSatuSehat(fn ($pengiriman) => $pengiriman->tandaiBatal($kunjungan), $kunjungan->id);
 
         // Kembalikan appointment ke booked jika ada
         if ($kunjungan->appointment) {
