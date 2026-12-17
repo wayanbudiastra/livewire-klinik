@@ -30,6 +30,15 @@ class SatuSehatId extends Model
 
     public const ENVIRONMENTS = ['sandbox', 'production'];
 
+    public const STATUS_PENDING = 'pending';
+
+    public const STATUS_SENT = 'sent';
+
+    public const STATUS_FAILED = 'failed';
+
+    /** Request terkirim tapi respons tidak diterima -- server mungkin sudah menyimpan. Wajib cek identifier sebelum POST ulang. */
+    public const STATUS_TIMEOUT = 'timeout';
+
     protected $fillable = [
         'entity_type', 'entity_id', 'environment', 'remote_id',
         'status', 'synced_at', 'error_msg',

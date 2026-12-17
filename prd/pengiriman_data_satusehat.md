@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Tahap 1 (fondasi data) selesai di kode, belum di production. Tabel `satusehat_ids`, `satusehat_logs`, `satusehat_conditions`, `kunjungan.completed_at`, dan permission `satusehat.kirim` sudah ada. **Tahap 2 (builder) selesai di kode.** `EncounterBuilder` (Mode B) dan `ConditionBuilder` murni tanpa HTTP/database, dengan 25 unit test. **Belum:** pemindahan `ihs_id` lama ke `satusehat_ids` (menunggu verifikasi data production), dan tahap 3 (client & service) |
+| **Status** | Tahap 1 (fondasi data) selesai di kode, belum di production. Tabel `satusehat_ids`, `satusehat_logs`, `satusehat_conditions`, `kunjungan.completed_at`, dan permission `satusehat.kirim` sudah ada. **Tahap 2 (builder) dan tahap 3 (client & service) selesai di kode.** Tahap 3: `SatuSehatClient`, `EncounterService`, `ConditionService` dengan penjaga environment. Belum ada job, pemicu, atau tombol, jadi layanan ini belum dipanggil dari mana pun. **Belum (sebelum production):** Organization ID masih satu kolom untuk dua environment. Builder, dan karenanya tahap 3, menerima Organization ID dari pemanggil, jadi pemisahannya dilakukan di tahap 4/5. `EncounterBuilder` (Mode B) dan `ConditionBuilder` murni tanpa HTTP/database, dengan 25 unit test. **Belum:** pemindahan `ihs_id` lama ke `satusehat_ids` (menunggu verifikasi data production), dan tahap 3 (client & service) |
 | **Tanggal** | 17 Desember 2026 |
 | **Acuan** | `prd/Persiapan Integrasi SATUSEHAT — Encounter & Condition.md` (dokumen persiapan), `prd/setup_ihs_satusehat.md` (IHS lookup yang sudah jalan) |
 | **Lingkup** | Tahap 1: kirim **Encounter** (kunjungan rawat jalan) dan **Condition** (diagnosa ICD-10) ke SATUSEHAT, lewat halaman **SatuSehat → Pengiriman Data** |

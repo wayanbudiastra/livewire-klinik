@@ -30,4 +30,42 @@ class SatuSehatLog extends Model
             'created_at' => 'datetime',
         ];
     }
+
+    /**
+     * Catat satu request. Pemanggil WAJIB mengirim ringkasan yang sudah dipilih
+     * (ID, kode, waktu, status). Metode ini tidak menerima body FHIR mentah,
+     * supaya identitas pasien tidak ikut tersimpan (CLAUDE.md §5).
+     *
+     * @param  array<string, mixed>  $requestRingkas
+     * @param  array{kategori: string, status: ?int, remote_id: ?string, pesan: ?string}  $hasil
+     */
+    public static function catat(
+        string $environment,
+        string $resourceType,
+        ?string $localType,
+        ?int $localId,
+        string $method,
+        string $endpoint,
+        array $requestRingkas,
+        array $hasil,
+        int $attempt = 1,
+    ): self {
+        return static::create([
+            'environment' => $environment,
+            'resource_type' => $resourceType,
+            'local_type' => $localType,
+            'local_id' => $localId,
+            'method' => $method,
+            'endpoint' => mb_substr($endpoint, 0, 255),
+            'request_ringkas' => $requestRingkas,
+            'response_code' => $hasil['status'],
+            'response_ringkas' => [
+                'kategori' => $hasil['kategori'],
+                'remote_id' => $hasil['remote_id'],
+                // Pesan dipotong. Pesan dari server tidak boleh membawa data pasien utuh.
+                'pesan' => $hasil['pesan'] !== null ? mb_substr($hasil['pesan'], 0, 300) : null,
+            ],
+            'attempt' => $attempt,
+        ]);
+    }
 }

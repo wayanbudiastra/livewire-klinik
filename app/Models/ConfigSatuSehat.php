@@ -80,6 +80,29 @@ class ConfigSatuSehat extends Model
             : $this->sandbox_client_secret;
     }
 
+    /**
+     * Penjaga sebelum mengirim data klinis ke SATUSEHAT (tahap 3).
+     * Pengiriman hanya boleh jika integrasi aktif DAN environment yang diminta
+     * sama dengan environment konfigurasi. Mencegah kiriman ke environment
+     * yang salah, misalnya ID sandbox dikirim ke production.
+     *
+     * @throws \RuntimeException jika tidak boleh mengirim
+     */
+    public static function pastikanSiapKirim(string $environment): void
+    {
+        $cfg = static::config();
+
+        if (! $cfg->is_active) {
+            throw new \RuntimeException('Integrasi SATUSEHAT belum aktif -- pengiriman dibatalkan.');
+        }
+
+        if ($cfg->environment !== $environment) {
+            throw new \RuntimeException(
+                "Environment \"{$environment}\" tidak sama dengan environment aktif \"{$cfg->environment}\" -- pengiriman dibatalkan."
+            );
+        }
+    }
+
     /** Base URL API untuk environment saat ini. */
     public function getBaseUrl(): string
     {
