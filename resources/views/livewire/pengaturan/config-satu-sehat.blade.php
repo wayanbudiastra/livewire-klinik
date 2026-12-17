@@ -83,20 +83,29 @@
             </div>
         </div>
         <div class="card-body">
-            <div class="form-group max-w-md">
-                <label class="form-label">
-                    Organization ID
-                    <span class="ml-1 text-xs text-gray-400 font-normal">(IHS Organization ID)</span>
-                </label>
-                <input type="text" wire:model="organizationId"
-                    placeholder="Contoh: 10000004"
-                    class="form-input font-mono" />
-                <p class="text-xs text-gray-400 mt-1">
-                    Dapatkan ID ini dari
-                    <a href="https://platform.satusehat.kemkes.go.id" target="_blank" class="text-indigo-500 hover:underline">platform.satusehat.kemkes.go.id</a>
-                    → menu Organisasi → Manajemen Faskes.
-                </p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="form-group">
+                    <label class="form-label">
+                        Organization ID <span class="text-amber-600 text-xs">(Sandbox)</span>
+                    </label>
+                    <input type="text" wire:model="orgSandbox"
+                        placeholder="Contoh: 10000004"
+                        class="form-input font-mono" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">
+                        Organization ID <span class="text-emerald-600 text-xs">(Production)</span>
+                    </label>
+                    <input type="text" wire:model="orgProduction"
+                        placeholder="Isi setelah dapat dari dashboard production"
+                        class="form-input font-mono" />
+                </div>
             </div>
+            <p class="text-xs text-gray-400 mt-2">
+                Organization ID sandbox dan production berbeda. Dapatkan ID dari
+                <a href="https://platform.satusehat.kemkes.go.id" target="_blank" class="text-indigo-500 hover:underline">platform.satusehat.kemkes.go.id</a>
+                → menu Organisasi → Manajemen Faskes, lalu isi di kolom environment yang sesuai.
+            </p>
         </div>
     </div>
 

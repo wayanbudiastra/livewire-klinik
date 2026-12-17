@@ -51,8 +51,8 @@ final class PengirimanKunjunganService
 
         $kurang = [];
 
-        if (blank(ConfigSatuSehat::config()->organization_id)) {
-            $kurang[] = 'Organization ID belum diisi di Pengaturan SATUSEHAT';
+        if (! ConfigSatuSehat::config()->organizationIdUntuk($environment)) {
+            $kurang[] = "Organization ID environment {$environment} belum diisi di Setup IHS";
         }
 
         if (! $this->remoteIdAktif(SatuSehatId::ENTITY_PASIEN, $kunjungan->pasien_id, $environment)) {
@@ -108,7 +108,7 @@ final class PengirimanKunjunganService
         }
 
         $input = [
-            'org_id' => ConfigSatuSehat::config()->organization_id,
+            'org_id' => ConfigSatuSehat::config()->organizationIdUntuk($environment),
             'local_id' => 'KJN-'.$kunjungan->id,
             'patient_ihs' => $this->remoteIdAktif(SatuSehatId::ENTITY_PASIEN, $kunjungan->pasien_id, $environment),
             'practitioner_ihs' => $this->remoteIdAktif(SatuSehatId::ENTITY_DOKTER, $kunjungan->dokter_id, $environment),
@@ -171,7 +171,7 @@ final class PengirimanKunjunganService
         $kunjungan->loadMissing('soapNote');
 
         return [
-            'org_id' => ConfigSatuSehat::config()->organization_id,
+            'org_id' => ConfigSatuSehat::config()->organizationIdUntuk($environment),
             'local_id' => 'DX-'.$dx->id,
             'patient_ihs' => $this->remoteIdAktif(SatuSehatId::ENTITY_PASIEN, $kunjungan->pasien_id, $environment),
             'encounter_id' => $encounterRemoteId,

@@ -10,7 +10,10 @@ class ConfigSatuSehat extends Model
     protected $table = 'config_satusehat';
 
     protected $fillable = [
+        // organization_id (kolom lama, bersama) TIDAK dipakai lagi; gunakan
+        // organization_id_sandbox / organization_id_production (lihat organizationIdUntuk()).
         'is_active', 'kirim_otomatis', 'environment', 'organization_id',
+        'organization_id_sandbox', 'organization_id_production',
         'sandbox_client_id', 'sandbox_client_secret',
         'prod_client_id', 'prod_client_secret',
         'sandbox_last_ping_at', 'sandbox_last_ping_status',
@@ -62,6 +65,19 @@ class ConfigSatuSehat extends Model
     public static function clearCache(): void
     {
         Cache::forget('satusehat.aktif');
+    }
+
+    /**
+     * Organization ID faskes untuk satu environment (sandbox atau production).
+     * Null jika belum diisi untuk environment itu.
+     */
+    public function organizationIdUntuk(string $environment): ?string
+    {
+        $nilai = $environment === 'production'
+            ? $this->organization_id_production
+            : $this->organization_id_sandbox;
+
+        return $nilai !== null && trim($nilai) !== '' ? trim($nilai) : null;
     }
 
     /** Kembalikan client_id untuk environment saat ini. */

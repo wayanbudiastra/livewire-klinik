@@ -48,7 +48,8 @@ class SatuSehatPengirimanTest extends TestCase
         $cfg->is_active = $aktif;
         $cfg->kirim_otomatis = $otomatis;
         $cfg->environment = $env;
-        $cfg->organization_id = $org;
+        $cfg->organization_id_sandbox = $org;
+        $cfg->organization_id_production = $org;
         $cfg->sandbox_client_id = 'client-id-uji';
         $cfg->sandbox_client_secret = 'client-secret-uji';
         $cfg->prod_client_id = 'client-id-prod-uji';

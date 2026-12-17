@@ -357,7 +357,7 @@ class PengirimanData extends Component
 
         $nama = $hasil['body']['name'] ?? null;
         $orgDiLocation = $hasil['body']['managingOrganization']['reference'] ?? null;
-        $orgFaskes = ConfigSatuSehat::config()->organization_id;
+        $orgFaskes = ConfigSatuSehat::config()->organizationIdUntuk($this->environment);
         $cocokOrg = $orgFaskes && $orgDiLocation === 'Organization/'.$orgFaskes;
 
         $this->hasilCekLokasi[$poliId] = [
