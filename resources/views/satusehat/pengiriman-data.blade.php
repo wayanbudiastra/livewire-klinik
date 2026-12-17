@@ -8,6 +8,9 @@
                 <p class="page-subtitle">Kirim Encounter dan Condition (diagnosa) pemeriksaan ke platform SatuSehat Kementerian Kesehatan RI</p>
             </div>
         </div>
-        <livewire:satusehat.pengiriman-data />
+        {{-- Class disebut langsung, bukan lewat nama komponen. Livewire mengubah nama
+             "satusehat.pengiriman-data" menjadi namespace "Satusehat" (h kecil), yang
+             tidak ditemukan di Linux karena folder aslinya "SatuSehat". --}}
+        @livewire(\App\Livewire\SatuSehat\PengirimanData::class)
     </div>
 </x-app-layout>
