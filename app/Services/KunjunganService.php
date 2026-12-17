@@ -294,7 +294,10 @@ class KunjunganService
             ]);
         }
 
-        $kunjungan->update(['status' => 'selesai']);
+        $kunjungan->update([
+            'status' => 'selesai',
+            'completed_at' => now(),
+        ]);
 
         activity('kunjungan')
             ->performedOn($kunjungan)

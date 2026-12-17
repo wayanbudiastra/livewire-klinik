@@ -11,7 +11,7 @@ class Kunjungan extends Model
     protected $fillable = [
         'appointment_id', 'nomor_antrean', 'pasien_id', 'dokter_id', 'poli_id',
         'tanggal', 'keluhan', 'status', 'tipe_pembayaran',
-        'waktu_panggil', 'asal_kedatangan', 'catatan_penting', 'pasien_asuransi_id',
+        'waktu_panggil', 'completed_at', 'asal_kedatangan', 'catatan_penting', 'pasien_asuransi_id',
     ];
 
     protected function casts(): array
@@ -19,6 +19,7 @@ class Kunjungan extends Model
         return [
             'tanggal'       => 'datetime',
             'waktu_panggil' => 'datetime',
+            'completed_at'  => 'datetime',
         ];
     }
 

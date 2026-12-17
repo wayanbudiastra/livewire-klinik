@@ -44,6 +44,7 @@ class RolePermissionSeeder extends Seeder
 
             // Asuransi & Piutang
             'pengaturan.satusehat',
+            'satusehat.kirim', // kirim data Encounter/Condition ke SATUSEHAT (prd/pengiriman_data_satusehat.md §4.6)
             'asuransi.config_bpjs',
             'asuransi.master.view', 'asuransi.master.manage',
             'asuransi.pasien.manage',
@@ -233,7 +234,7 @@ class RolePermissionSeeder extends Seeder
                 'laporan.pharmacy.view', 'laporan.export',
                 'pengaturan.view', 'pengaturan.edit',
                 'masterdata.view', 'masterdata.create', 'masterdata.edit',
-                'pengaturan.satusehat',
+                'pengaturan.satusehat', 'satusehat.kirim',
                 'asuransi.config_bpjs', 'asuransi.master.view', 'asuransi.master.manage',
                 'asuransi.pasien.manage',
                 'piutang.view', 'piutang.tagih', 'piutang.lunas',

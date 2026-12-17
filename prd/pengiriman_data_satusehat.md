@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | DRAFT — belum ada kode. 4 keputusan sudah masuk (§9); pertanyaan 5–7 masih terbuka. Persetujuan per tahap tetap diperlukan (§5) |
+| **Status** | Tahap 1 (fondasi data) selesai di kode, belum di production. Tabel `satusehat_ids`, `satusehat_logs`, `satusehat_conditions`, `kunjungan.completed_at`, dan permission `satusehat.kirim` sudah ada. **Belum:** pemindahan `ihs_id` lama ke `satusehat_ids` (menunggu verifikasi data production), dan tahap 2 (builder) |
 | **Tanggal** | 17 Desember 2026 |
 | **Acuan** | `prd/Persiapan Integrasi SATUSEHAT — Encounter & Condition.md` (dokumen persiapan), `prd/setup_ihs_satusehat.md` (IHS lookup yang sudah jalan) |
 | **Lingkup** | Tahap 1: kirim **Encounter** (kunjungan rawat jalan) dan **Condition** (diagnosa ICD-10) ke SATUSEHAT, lewat halaman **SatuSehat → Pengiriman Data** |
