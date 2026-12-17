@@ -441,6 +441,48 @@ final class PengirimanKunjunganService
         );
     }
 
+    /**
+     * Pratinjau payload tanpa mengirim apa pun (dry-run, prd/pengiriman_data_satusehat.md §9).
+     * Tidak ada HTTP, tidak ada penulisan ke database. Dipakai untuk memeriksa payload
+     * sebelum pengiriman sungguhan.
+     *
+     * @return array{kurang: array<int, string>, encounter: ?array, conditions: array<int, array>, error: ?string}
+     */
+    public function pratinjau(Kunjungan $kunjungan, string $environment): array
+    {
+        $hasil = ['kurang' => [], 'encounter' => null, 'conditions' => [], 'error' => null];
+
+        $hasil['kurang'] = $this->prasyarat($kunjungan, $environment);
+        if ($hasil['kurang']) {
+            return $hasil;
+        }
+
+        $kunjungan->loadMissing('soapNote');
+        $soap = $kunjungan->soapNote;
+
+        try {
+            $hasil['encounter'] = EncounterBuilder::build($this->encounterInput($kunjungan, $environment));
+
+            // Encounter belum punya ID di server saat pratinjau, jadi ID dummy dipakai di referensi.
+            $encounterPratinjau = 'PRATINJAU-ENC';
+            foreach ($this->diagnosaDiinginkan($soap?->icd_codes ?? []) as $dx) {
+                $hasil['conditions'][] = ConditionBuilder::build([
+                    'org_id' => ConfigSatuSehat::config()->organizationIdUntuk($environment),
+                    'local_id' => 'DX-PRATINJAU-'.$dx['rank'],
+                    'patient_ihs' => $this->remoteIdAktif(SatuSehatId::ENTITY_PASIEN, $kunjungan->pasien_id, $environment),
+                    'encounter_id' => $encounterPratinjau,
+                    'kode' => $dx['kode'],
+                    'nama' => $dx['nama'],
+                    'dicatat' => $soap?->finalized_at ?? $kunjungan->tanggal,
+                ]);
+            }
+        } catch (\InvalidArgumentException|RuntimeException $e) {
+            $hasil['error'] = $e->getMessage();
+        }
+
+        return $hasil;
+    }
+
     /** ID remote satu entitas di environment ini, hanya jika statusnya ditemukan/sent. */
     private function remoteIdAktif(string $entityType, ?int $entityId, string $environment): ?string
     {

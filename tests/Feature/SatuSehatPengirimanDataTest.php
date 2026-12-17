@@ -95,8 +95,8 @@ class SatuSehatPengirimanDataTest extends TestCase
 
         $k = Kunjungan::create(array_merge([
             'nomor_antrean' => 'A-'.uniqid(), 'pasien_id' => $pasien->id, 'dokter_id' => $dokter->id,
-            'poli_id' => $poli->id, 'status' => 'selesai', 'tanggal' => now(),
-            'waktu_panggil' => now()->subMinutes(20), 'completed_at' => now()->subMinutes(5),
+            'poli_id' => $poli->id, 'status' => 'selesai', 'tanggal' => now()->subHour(),
+            'waktu_panggil' => now()->subMinutes(40), 'completed_at' => now()->subMinutes(5),
         ], $override));
 
         SoapNote::create([
@@ -468,5 +468,45 @@ class SatuSehatPengirimanDataTest extends TestCase
             ->call('cekLocation', $poli->id);
 
         Http::assertNothingSent();
+    }
+
+    // ── Pratinjau payload (dry-run) ────────────────────────────
+
+    public function test_pratinjau_menampilkan_payload_tanpa_mengirim_dan_tanpa_nama_pasien(): void
+    {
+        $this->aktifkan();
+        $k = $this->kunjungan(null);
+        Http::fake();
+        $this->actingAs($this->admin());
+
+        $pratinjau = Livewire::test(PengirimanData::class)
+            ->call('bukaPreview', $k->id)
+            ->instance()->pratinjau;
+
+        $this->assertSame([], $pratinjau['kurang']);
+        $this->assertNull($pratinjau['error']);
+        $this->assertSame('Encounter', $pratinjau['encounter']['resourceType']);
+        $this->assertSame('finished', $pratinjau['encounter']['status']);
+        $this->assertCount(1, $pratinjau['conditions']);
+        $this->assertStringNotContainsString('Pasien Daftar', json_encode($pratinjau));
+
+        // Pratinjau tidak mengirim dan tidak menulis apa pun.
+        Http::assertNothingSent();
+        $this->assertNull(SatuSehatId::untuk(SatuSehatId::ENTITY_KUNJUNGAN, $k->id, 'sandbox')?->remote_id);
+    }
+
+    public function test_pratinjau_menyebut_prasyarat_yang_belum_ada_tanpa_membangun_payload(): void
+    {
+        $this->aktifkan();
+        $k = $this->kunjungan(null);
+        SatuSehatId::where('entity_type', SatuSehatId::ENTITY_PASIEN)->where('entity_id', $k->pasien_id)->delete();
+        $this->actingAs($this->admin());
+
+        $pratinjau = Livewire::test(PengirimanData::class)
+            ->call('bukaPreview', $k->id)
+            ->instance()->pratinjau;
+
+        $this->assertNull($pratinjau['encounter']);
+        $this->assertStringContainsString('IHS pasien belum ada', implode(', ', $pratinjau['kurang']));
     }
 }

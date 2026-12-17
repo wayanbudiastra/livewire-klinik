@@ -169,6 +169,7 @@
                                 {{ $enc?->error_msg ?? '' }}
                             </td>
                             <td class="px-4 py-2 text-right whitespace-nowrap">
+                                <button type="button" wire:click="bukaPreview({{ $k->id }})" class="text-xs text-emerald-700 hover:underline mr-3">Payload</button>
                                 <button type="button" wire:click="bukaLog({{ $k->id }})" class="text-xs text-indigo-600 hover:underline mr-3">Log</button>
                                 @if($bisaKirim)
                                 <button type="button" wire:click="kirimUlang({{ $k->id }})" wire:loading.attr="disabled"
@@ -221,6 +222,43 @@
             @endforelse
         </div>
     </div>
+
+    {{-- Modal pratinjau payload (dry-run, tidak mengirim apa pun) --}}
+    @if($previewKunjunganId && $this->pratinjau)
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" wire:click.self="tutupPreview">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[85vh] overflow-y-auto">
+            <div class="flex items-center justify-between px-5 py-3 border-b border-gray-200 dark:border-gray-700">
+                <div>
+                    <h4 class="text-sm font-bold text-gray-900 dark:text-white">Pratinjau payload · {{ strtoupper($this->environment) }}</h4>
+                    <p class="text-xs text-gray-500">Hanya tampilan. Tidak ada yang dikirim ke SATUSEHAT.</p>
+                </div>
+                <button type="button" wire:click="tutupPreview" class="text-gray-400 hover:text-gray-600">&times;</button>
+            </div>
+            <div class="p-5 space-y-4 text-xs">
+                @if($this->pratinjau['kurang'])
+                    <div class="rounded bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 p-3">
+                        Belum bisa dikirim: {{ implode(', ', $this->pratinjau['kurang']) }}.
+                    </div>
+                @elseif($this->pratinjau['error'])
+                    <div class="rounded bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 p-3">
+                        Data belum valid: {{ $this->pratinjau['error'] }}
+                    </div>
+                @else
+                    <div>
+                        <div class="font-semibold mb-1">Encounter (POST, Mode B)</div>
+                        <pre class="whitespace-pre-wrap break-all bg-gray-50 dark:bg-gray-700/50 rounded p-3 text-[11px]">{{ json_encode($this->pratinjau['encounter'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) }}</pre>
+                    </div>
+                    @foreach($this->pratinjau['conditions'] as $i => $cond)
+                    <div>
+                        <div class="font-semibold mb-1">Condition {{ $i + 1 }} (POST setelah Encounter, ID Encounter akan diisi server)</div>
+                        <pre class="whitespace-pre-wrap break-all bg-gray-50 dark:bg-gray-700/50 rounded p-3 text-[11px]">{{ json_encode($cond, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) }}</pre>
+                    </div>
+                    @endforeach
+                @endif
+            </div>
+        </div>
+    </div>
+    @endif
 
     {{-- Modal log --}}
     @if($logKunjunganId)

@@ -54,6 +54,8 @@ class PengirimanData extends Component
 
     public ?int $logKunjunganId = null;
 
+    public ?int $previewKunjunganId = null;
+
     public ?string $pesanAksi = null;
 
     /** @var array<int, array<string, mixed>>  poli_id => hasil cekLocation() terakhir */
@@ -444,6 +446,32 @@ class PengirimanData extends Component
 
         $this->dispatch('notify', type: 'success', message: $pesan);
         unset($this->daftarKunjungan, $this->statusHalaman, $this->ringkasan, $this->adaYangBerjalan);
+    }
+
+    public function bukaPreview(int $kunjunganId): void
+    {
+        $this->authorize('satusehat.kirim');
+        $this->previewKunjunganId = $kunjunganId;
+    }
+
+    public function tutupPreview(): void
+    {
+        $this->previewKunjunganId = null;
+    }
+
+    /** Pratinjau payload kunjungan yang dipilih. Tidak mengirim apa pun. */
+    #[Computed]
+    public function pratinjau(): ?array
+    {
+        if (! $this->previewKunjunganId) {
+            return null;
+        }
+
+        $kunjungan = Kunjungan::find($this->previewKunjunganId);
+
+        return $kunjungan
+            ? app(PengirimanKunjunganService::class)->pratinjau($kunjungan, $this->environment)
+            : null;
     }
 
     public function bukaLog(int $kunjunganId): void
