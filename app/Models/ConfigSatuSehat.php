@@ -21,20 +21,26 @@ class ConfigSatuSehat extends Model
     protected function casts(): array
     {
         return [
-            'is_active'              => 'boolean',
-            'sandbox_last_ping_at'   => 'datetime',
-            'prod_last_ping_at'      => 'datetime',
+            'is_active' => 'boolean',
+            'sandbox_last_ping_at' => 'datetime',
+            'prod_last_ping_at' => 'datetime',
+            // Client secret DIENKRIPSI di database (pakai APP_KEY). Dibaca &
+            // ditulis lewat model seperti biasa, jadi kode pemanggil tidak
+            // perlu tahu. Data lama yang masih plaintext diubah oleh migration
+            // 2026_12_17_000001_encrypt_config_satusehat_secrets.
+            'sandbox_client_secret' => 'encrypted',
+            'prod_client_secret' => 'encrypted',
         ];
     }
 
     // Base URL per lingkungan (tidak disimpan di DB — tetap dari Kemkes)
     public const BASE_URL = [
-        'sandbox'    => 'https://api-satusehat-stg.dto.kemkes.go.id',
+        'sandbox' => 'https://api-satusehat-stg.dto.kemkes.go.id',
         'production' => 'https://api-satusehat.kemkes.go.id',
     ];
 
     public const AUTH_URL = [
-        'sandbox'    => 'https://api-satusehat-stg.dto.kemkes.go.id/oauth2/v1/accesstoken',
+        'sandbox' => 'https://api-satusehat-stg.dto.kemkes.go.id/oauth2/v1/accesstoken',
         'production' => 'https://api-satusehat.kemkes.go.id/oauth2/v1/accesstoken',
     ];
 
