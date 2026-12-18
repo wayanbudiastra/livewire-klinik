@@ -17,6 +17,7 @@ final class ConditionBuilder
     /**
      * @param array{
      *     org_id: string,
+     *     org_code: string,
      *     local_id: string,
      *     patient_ihs: string,
      *     encounter_id: string,
@@ -31,6 +32,7 @@ final class ConditionBuilder
     public static function build(array $d): array
     {
         $orgId = SatuSehatFormat::idValid($d['org_id'] ?? null, 'Organization ID');
+        $orgKode = SatuSehatFormat::kodeOrganisasi($d['org_code'] ?? null);
         $localId = trim((string) ($d['local_id'] ?? ''));
         if ($localId === '') {
             throw new InvalidArgumentException('Identifier lokal Condition wajib diisi.');
@@ -56,7 +58,7 @@ final class ConditionBuilder
         return [
             'resourceType' => 'Condition',
             'identifier' => [[
-                'system' => "http://sys-ids.kemkes.go.id/condition/{$orgId}",
+                'system' => "http://sys-ids.kemkes.go.id/condition/{$orgKode}",
                 'value' => $localId,
             ]],
             'clinicalStatus' => ['coding' => [[

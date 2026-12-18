@@ -15,11 +15,14 @@ class EncounterBuilderTest extends TestCase
 {
     private const ORG = '11111111-2222-3333-4444-555555555555';
 
+    private const KODE = '10000005';
+
     /** Data dasar yang valid; tiap test menimpa field yang diuji. */
     private function dataValid(array $override = []): array
     {
         return array_merge([
             'org_id' => self::ORG,
+            'org_code' => self::KODE,
             'local_id' => 'KJN-101',
             'patient_ihs' => 'P00933565390',
             'practitioner_ihs' => 'N10000001',
@@ -39,7 +42,9 @@ class EncounterBuilderTest extends TestCase
 
         $this->assertSame('Encounter', $enc['resourceType']);
         $this->assertSame('finished', $enc['status']);
-        $this->assertSame('http://sys-ids.kemkes.go.id/encounter/'.self::ORG, $enc['identifier'][0]['system']);
+        // Identifier memakai kode angka; referensi Organization memakai UUID.
+        $this->assertSame('http://sys-ids.kemkes.go.id/encounter/'.self::KODE, $enc['identifier'][0]['system']);
+        $this->assertSame('Organization/'.self::ORG, $enc['serviceProvider']['reference']);
         $this->assertSame('KJN-101', $enc['identifier'][0]['value']);
         $this->assertSame('AMB', $enc['class']['code']);
         $this->assertSame('Organization/'.self::ORG, $enc['serviceProvider']['reference']);
@@ -131,6 +136,22 @@ class EncounterBuilderTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         EncounterBuilder::build($this->dataValid(['org_id' => 'ORG ID DENGAN SPASI']));
+    }
+
+    public function test_menolak_kode_organisasi_yang_bukan_angka(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        EncounterBuilder::build($this->dataValid(['org_code' => '1000-0005']));
+    }
+
+    public function test_menolak_jika_kode_organisasi_belum_diisi(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $data = $this->dataValid();
+        unset($data['org_code']);
+        EncounterBuilder::build($data);
     }
 
     public function test_menolak_ihs_pasien_kosong(): void

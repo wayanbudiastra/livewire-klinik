@@ -47,6 +47,8 @@ class SatuSehatPengirimanDataTest extends TestCase
         $cfg->environment = $env;
         $cfg->organization_id_sandbox = '11111111-2222-3333-4444-555555555555';
         $cfg->organization_id_production = '11111111-2222-3333-4444-555555555555';
+        $cfg->organization_code_sandbox = '10000005';
+        $cfg->organization_code_production = '10000005';
         $cfg->sandbox_client_id = 'client-id-uji';
         $cfg->sandbox_client_secret = 'client-secret-uji';
         $cfg->prod_client_id = 'client-id-prod-uji';

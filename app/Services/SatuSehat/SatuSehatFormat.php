@@ -50,6 +50,21 @@ final class SatuSehatFormat
     }
 
     /**
+     * Kode Organisasi (angka) untuk identifier SATUSEHAT, misalnya 10000005.
+     * Beda dengan Organization ID (UUID) yang dipakai untuk referensi.
+     */
+    public static function kodeOrganisasi(?string $kode): string
+    {
+        $kode = trim((string) $kode);
+
+        if ($kode === '' || ! preg_match('/^\d{1,20}$/', $kode)) {
+            throw new InvalidArgumentException('Kode Organisasi (angka) tidak valid untuk pengiriman SATUSEHAT.');
+        }
+
+        return $kode;
+    }
+
+    /**
      * Kode ICD-10 sesuai format master (titik setelah 3 karakter, misalnya
      * J06.9, atau tanpa titik untuk kode kategori seperti A90).
      */

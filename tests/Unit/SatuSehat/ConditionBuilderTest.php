@@ -16,10 +16,13 @@ class ConditionBuilderTest extends TestCase
 {
     private const ORG = '11111111-2222-3333-4444-555555555555';
 
+    private const KODE = '10000005';
+
     private function dataValid(array $override = []): array
     {
         return array_merge([
             'org_id' => self::ORG,
+            'org_code' => self::KODE,
             'local_id' => 'DX-9001',
             'patient_ihs' => 'P00933565390',
             'encounter_id' => 'E-7788',
@@ -35,7 +38,7 @@ class ConditionBuilderTest extends TestCase
         $cond = ConditionBuilder::build($this->dataValid());
 
         $this->assertSame('Condition', $cond['resourceType']);
-        $this->assertSame('http://sys-ids.kemkes.go.id/condition/'.self::ORG, $cond['identifier'][0]['system']);
+        $this->assertSame('http://sys-ids.kemkes.go.id/condition/'.self::KODE, $cond['identifier'][0]['system']);
         $this->assertSame('DX-9001', $cond['identifier'][0]['value']);
         $this->assertSame('active', $cond['clinicalStatus']['coding'][0]['code']);
         $this->assertSame('encounter-diagnosis', $cond['category'][0]['coding'][0]['code']);

@@ -147,4 +147,60 @@ class SatuSehatOrganisasiTest extends TestCase
         $this->assertSame('SBX-ORG-1', $cfg->organizationIdUntuk('sandbox'));
         $this->assertSame('PRD-ORG-1', $cfg->organizationIdUntuk('production'));
     }
+
+    public function test_kode_organisasi_disimpan_terpisah_per_environment(): void
+    {
+        $admin = User::create([
+            'nama' => 'Admin Kode', 'email' => 'admin-kode-'.uniqid().'@example.test',
+            'password' => Hash::make('password'), 'is_active' => true,
+        ]);
+        $admin->assignRole('admin');
+        $this->actingAs($admin);
+
+        ConfigSatuSehat::query()->delete();
+        $baris = new ConfigSatuSehat;
+        $baris->id = 1;
+        $baris->environment = 'sandbox';
+        $baris->save();
+
+        Livewire::test(ConfigSatuSehatPage::class)
+            ->set('kodeSandbox', '10000005')
+            ->set('kodeProduction', '20000007')
+            ->call('simpan');
+
+        $cfg = ConfigSatuSehat::config();
+        $this->assertSame('10000005', $cfg->kodeOrganisasiUntuk('sandbox'));
+        $this->assertSame('20000007', $cfg->kodeOrganisasiUntuk('production'));
+        // Kode angka dan UUID disimpan di kolom berbeda.
+        $this->assertNotSame($cfg->organizationIdUntuk('sandbox'), $cfg->kodeOrganisasiUntuk('sandbox'));
+    }
+
+    public function test_kode_organisasi_menolak_selain_angka_dan_boleh_dikosongkan(): void
+    {
+        $admin = User::create([
+            'nama' => 'Admin Kode 2', 'email' => 'admin-kode2-'.uniqid().'@example.test',
+            'password' => Hash::make('password'), 'is_active' => true,
+        ]);
+        $admin->assignRole('admin');
+        $this->actingAs($admin);
+
+        ConfigSatuSehat::query()->delete();
+        $baris = new ConfigSatuSehat;
+        $baris->id = 1;
+        $baris->environment = 'sandbox';
+        $baris->save();
+
+        Livewire::test(ConfigSatuSehatPage::class)
+            ->set('kodeSandbox', '1000-0005')
+            ->call('simpan')
+            ->assertHasErrors(['kodeSandbox']);
+
+        $this->assertNull(ConfigSatuSehat::config()->kodeOrganisasiUntuk('sandbox'));
+
+        // Kosong diperbolehkan (belum diisi), tidak menimbulkan error validasi.
+        Livewire::test(ConfigSatuSehatPage::class)
+            ->set('kodeSandbox', '')
+            ->call('simpan')
+            ->assertHasNoErrors(['kodeSandbox']);
+    }
 }

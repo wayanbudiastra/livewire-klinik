@@ -14,6 +14,7 @@ class ConfigSatuSehat extends Model
         // organization_id_sandbox / organization_id_production (lihat organizationIdUntuk()).
         'is_active', 'kirim_otomatis', 'environment', 'organization_id',
         'organization_id_sandbox', 'organization_id_production',
+        'organization_code_sandbox', 'organization_code_production',
         'sandbox_client_id', 'sandbox_client_secret',
         'prod_client_id', 'prod_client_secret',
         'sandbox_last_ping_at', 'sandbox_last_ping_status',
@@ -76,6 +77,18 @@ class ConfigSatuSehat extends Model
         $nilai = $environment === 'production'
             ? $this->organization_id_production
             : $this->organization_id_sandbox;
+
+        return $nilai !== null && trim($nilai) !== '' ? trim($nilai) : null;
+    }
+
+    /**
+     * Kode Organisasi (angka) untuk identifier, per environment. Null jika belum diisi.
+     */
+    public function kodeOrganisasiUntuk(string $environment): ?string
+    {
+        $nilai = $environment === 'production'
+            ? $this->organization_code_production
+            : $this->organization_code_sandbox;
 
         return $nilai !== null && trim($nilai) !== '' ? trim($nilai) : null;
     }

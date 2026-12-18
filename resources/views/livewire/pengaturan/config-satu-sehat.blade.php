@@ -86,23 +86,40 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div class="form-group">
                     <label class="form-label">
-                        Organization ID <span class="text-amber-600 text-xs">(Sandbox)</span>
+                        Organization ID <span class="text-amber-600 text-xs">(Sandbox, UUID)</span>
                     </label>
                     <input type="text" wire:model="orgSandbox"
-                        placeholder="Contoh: 10000004"
+                        placeholder="Dipakai untuk referensi, contoh: 98c7cc89-2069-..."
                         class="form-input font-mono" />
                 </div>
                 <div class="form-group">
                     <label class="form-label">
-                        Organization ID <span class="text-emerald-600 text-xs">(Production)</span>
+                        Organization ID <span class="text-emerald-600 text-xs">(Production, UUID)</span>
                     </label>
                     <input type="text" wire:model="orgProduction"
                         placeholder="Isi setelah dapat dari dashboard production"
                         class="form-input font-mono" />
                 </div>
+                <div class="form-group">
+                    <label class="form-label">
+                        Kode Organisasi <span class="text-amber-600 text-xs">(Sandbox, angka)</span>
+                    </label>
+                    <input type="text" wire:model="kodeSandbox"
+                        placeholder="Contoh: 10000005"
+                        class="form-input font-mono" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">
+                        Kode Organisasi <span class="text-emerald-600 text-xs">(Production, angka)</span>
+                    </label>
+                    <input type="text" wire:model="kodeProduction"
+                        placeholder="Isi setelah dapat dari dashboard production"
+                        class="form-input font-mono" />
+                </div>
             </div>
             <p class="text-xs text-gray-400 mt-2">
-                Organization ID sandbox dan production berbeda. Dapatkan ID dari
+                Organization ID (UUID) dipakai untuk referensi, dan Kode Organisasi (angka) dipakai untuk identifier.
+                Keduanya berbeda dan keduanya wajib diisi per environment. Dapatkan dari
                 <a href="https://platform.satusehat.kemkes.go.id" target="_blank" class="text-indigo-500 hover:underline">platform.satusehat.kemkes.go.id</a>
                 → menu Organisasi → Manajemen Faskes, lalu isi di kolom environment yang sesuai.
             </p>

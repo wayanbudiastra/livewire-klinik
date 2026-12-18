@@ -19,6 +19,11 @@ class ConfigSatuSehat extends Component
 
     public string $orgProduction = '';
 
+    // Kode Organisasi (angka) untuk identifier SATUSEHAT, dipisah dari Organization ID (UUID).
+    public string $kodeSandbox = '';
+
+    public string $kodeProduction = '';
+
     // ── Kredensial Sandbox ─────────────────────────────────────────
     public string $sandboxClientId = '';
 
@@ -49,6 +54,8 @@ class ConfigSatuSehat extends Component
         $this->environment = $c->environment ?? 'sandbox';
         $this->orgSandbox = $c->organization_id_sandbox ?? '';
         $this->orgProduction = $c->organization_id_production ?? '';
+        $this->kodeSandbox = $c->organization_code_sandbox ?? '';
+        $this->kodeProduction = $c->organization_code_production ?? '';
         $this->sandboxClientId = $c->sandbox_client_id ?? '';
         $this->sandboxClientSecret = $c->sandbox_client_secret ?? '';
         $this->prodClientId = $c->prod_client_id ?? '';
@@ -62,6 +69,8 @@ class ConfigSatuSehat extends Component
             'environment' => ['required', 'in:sandbox,production'],
             'orgSandbox' => ['nullable', 'string', 'max:36'],
             'orgProduction' => ['nullable', 'string', 'max:36'],
+            'kodeSandbox' => ['nullable', 'regex:/^\d{0,20}$/'],
+            'kodeProduction' => ['nullable', 'regex:/^\d{0,20}$/'],
             'sandboxClientId' => ['nullable', 'string', 'max:255'],
             'sandboxClientSecret' => ['nullable', 'string', 'max:1000'],
             'prodClientId' => ['nullable', 'string', 'max:255'],
@@ -75,6 +84,8 @@ class ConfigSatuSehat extends Component
             'environment' => $this->environment,
             'organization_id_sandbox' => $this->orgSandbox ?: null,
             'organization_id_production' => $this->orgProduction ?: null,
+            'organization_code_sandbox' => $this->kodeSandbox ?: null,
+            'organization_code_production' => $this->kodeProduction ?: null,
             'sandbox_client_id' => $this->sandboxClientId ?: null,
             'sandbox_client_secret' => $this->sandboxClientSecret ?: null,
             'prod_client_id' => $this->prodClientId ?: null,

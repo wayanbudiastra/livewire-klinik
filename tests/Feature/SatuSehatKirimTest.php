@@ -91,6 +91,7 @@ class SatuSehatKirimTest extends TestCase
     {
         return array_merge([
             'org_id' => self::ORG,
+            'org_code' => '10000005',
             'local_id' => 'KJN-'.$kunjunganId,
             'patient_ihs' => 'P00000000001',
             'practitioner_ihs' => 'N10000001',
@@ -107,6 +108,7 @@ class SatuSehatKirimTest extends TestCase
     {
         return array_merge([
             'org_id' => self::ORG,
+            'org_code' => '10000005',
             'local_id' => $localId,
             'patient_ihs' => 'P00000000001',
             'encounter_id' => 'E-7788',

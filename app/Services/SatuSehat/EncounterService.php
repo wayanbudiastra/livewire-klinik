@@ -45,7 +45,7 @@ final class EncounterService
         $remoteId = $catatan?->remote_id;
 
         if (! $remoteId && $catatan?->status === SatuSehatId::STATUS_TIMEOUT) {
-            $cari = $this->cariDenganIdentifier($payloadInput['org_id'], $payloadInput['local_id']);
+            $cari = $this->cariDenganIdentifier($payloadInput['org_code'], $payloadInput['local_id']);
 
             if (! $cari['ok']) {
                 return $this->simpanHasil($kunjunganId, $environment, $payloadInput, 'GET', $cari, null);
@@ -71,9 +71,9 @@ final class EncounterService
      *
      * @return array{ok: bool, kategori: string, pesan: ?string, remote_id: ?string, status: ?int, body: ?array}
      */
-    private function cariDenganIdentifier(string $orgId, string $localId): array
+    private function cariDenganIdentifier(string $orgKode, string $localId): array
     {
-        $identifier = "http://sys-ids.kemkes.go.id/encounter/{$orgId}|{$localId}";
+        $identifier = "http://sys-ids.kemkes.go.id/encounter/{$orgKode}|{$localId}";
         $hasil = $this->client->get(self::ENDPOINT, ['identifier' => $identifier]);
 
         if (! $hasil['ok']) {
