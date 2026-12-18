@@ -368,6 +368,7 @@ class SatuSehatPengirimanDataTest extends TestCase
         Http::fake([
             '*/accesstoken*' => Http::response(['access_token' => 'token-uji', 'expires_in' => 3600], 200),
             '*/fhir-r4/v1/Location/*' => Http::response($body, $status),
+            '*/fhir-r4/v1/Organization/*' => Http::response(['resourceType' => 'OperationOutcome'], 404),
         ]);
     }
 
@@ -417,7 +418,68 @@ class SatuSehatPengirimanDataTest extends TestCase
 
         $this->assertTrue($cek['ok']);
         $this->assertFalse($cek['cocok_org']);
-        $this->assertStringContainsString('tidak sama', $cek['pesan']);
+        $this->assertStringContainsString('tidak mengarah', $cek['pesan']);
+    }
+
+    public function test_cek_location_cocok_jika_organisasi_poli_berada_di_bawah_faskes_lewat_ukp(): void
+    {
+        $this->aktifkan();
+        $poli = $this->poliUmum();
+        // Pola dari koleksi Postman: Location -> Organization Poli -> UKP -> faskes.
+        Http::fake([
+            '*/accesstoken*' => Http::response(['access_token' => 'token-uji', 'expires_in' => 3600], 200),
+            '*/fhir-r4/v1/Location/*' => Http::response([
+                'resourceType' => 'Location', 'id' => '5000003', 'name' => 'Ruang Poli Umum',
+                'status' => 'active', 'managingOrganization' => ['reference' => 'Organization/ORG-POLI'],
+            ], 200),
+            '*/fhir-r4/v1/Organization/ORG-POLI' => Http::response([
+                'resourceType' => 'Organization', 'id' => 'ORG-POLI',
+                'partOf' => ['reference' => 'Organization/ORG-UKP'],
+            ], 200),
+            '*/fhir-r4/v1/Organization/ORG-UKP' => Http::response([
+                'resourceType' => 'Organization', 'id' => 'ORG-UKP',
+                'partOf' => ['reference' => 'Organization/'.self::ORG],
+            ], 200),
+        ]);
+        $this->actingAs($this->admin());
+
+        $cek = Livewire::test(PengirimanData::class)
+            ->set("lokasi.{$poli->id}", '5000003')
+            ->call('cekLocation', $poli->id)
+            ->instance()->hasilCekLokasi[$poli->id];
+
+        $this->assertTrue($cek['ok']);
+        $this->assertTrue($cek['cocok_org']);
+        $this->assertStringContainsString('lewat UKP', $cek['pesan']);
+    }
+
+    public function test_cek_location_tidak_cocok_jika_rantai_partof_tidak_sampai_ke_faskes(): void
+    {
+        $this->aktifkan();
+        $poli = $this->poliUmum();
+        Http::fake([
+            '*/accesstoken*' => Http::response(['access_token' => 'token-uji', 'expires_in' => 3600], 200),
+            '*/fhir-r4/v1/Location/*' => Http::response([
+                'resourceType' => 'Location', 'id' => '5000004', 'name' => 'Ruang Lain',
+                'status' => 'active', 'managingOrganization' => ['reference' => 'Organization/ORG-POLI'],
+            ], 200),
+            '*/fhir-r4/v1/Organization/ORG-POLI' => Http::response([
+                'resourceType' => 'Organization', 'id' => 'ORG-POLI',
+                'partOf' => ['reference' => 'Organization/ORG-UKP-LAIN'],
+            ], 200),
+            '*/fhir-r4/v1/Organization/ORG-UKP-LAIN' => Http::response([
+                'resourceType' => 'Organization', 'id' => 'ORG-UKP-LAIN',
+            ], 200),
+        ]);
+        $this->actingAs($this->admin());
+
+        $cek = Livewire::test(PengirimanData::class)
+            ->set("lokasi.{$poli->id}", '5000004')
+            ->call('cekLocation', $poli->id)
+            ->instance()->hasilCekLokasi[$poli->id];
+
+        $this->assertTrue($cek['ok']);
+        $this->assertFalse($cek['cocok_org']);
     }
 
     public function test_cek_location_tidak_ditemukan_memberi_pesan_jelas(): void

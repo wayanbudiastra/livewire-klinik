@@ -360,7 +360,7 @@ class PengirimanData extends Component
         $nama = $hasil['body']['name'] ?? null;
         $orgDiLocation = $hasil['body']['managingOrganization']['reference'] ?? null;
         $orgFaskes = ConfigSatuSehat::config()->organizationIdUntuk($this->environment);
-        $cocokOrg = $orgFaskes && $orgDiLocation === 'Organization/'.$orgFaskes;
+        $cocokOrg = $orgFaskes !== null && $this->beradaDiBawahFaskes($orgDiLocation, $orgFaskes);
 
         $this->hasilCekLokasi[$poliId] = [
             'ok' => true,
@@ -368,9 +368,47 @@ class PengirimanData extends Component
             'status' => $hasil['body']['status'] ?? null,
             'cocok_org' => $cocokOrg,
             'pesan' => $cocokOrg
-                ? 'Location ditemukan dan milik Organization faskes ini.'
-                : 'Location ditemukan, TAPI managingOrganization-nya ('.($orgDiLocation ?? 'kosong').') tidak sama dengan Organization ID faskes. Periksa lagi sebelum dipakai.',
+                ? 'Location ditemukan dan berada di bawah Organization faskes ini (langsung atau lewat UKP).'
+                : 'Location ditemukan, TAPI managingOrganization-nya ('.($orgDiLocation ?? 'kosong').') tidak mengarah ke Organization faskes ini, baik langsung maupun lewat rantai partOf. Periksa lagi sebelum dipakai.',
         ];
+    }
+
+    /**
+     * Cek apakah Organization yang dirujuk Location berada di bawah Organization faskes:
+     * langsung, atau lewat rantai partOf (Poli → UKP → faskes). Hanya membaca dari
+     * SATUSEHAT, maksimal 3 kali GET.
+     */
+    private function beradaDiBawahFaskes(?string $reference, string $faskes): bool
+    {
+        $id = $this->idDariReferensiOrganisasi($reference);
+
+        for ($langkah = 0; $langkah < 3; $langkah++) {
+            if ($id === $faskes) {
+                return true;
+            }
+
+            if ($id === null || $id === '') {
+                return false;
+            }
+
+            $org = app(SatuSehatClient::class)->get("Organization/{$id}");
+            if (! $org['ok']) {
+                return false;
+            }
+
+            $id = $this->idDariReferensiOrganisasi($org['body']['partOf']['reference'] ?? null);
+        }
+
+        return $id === $faskes;
+    }
+
+    private function idDariReferensiOrganisasi(?string $reference): ?string
+    {
+        if (! is_string($reference) || ! str_starts_with($reference, 'Organization/')) {
+            return null;
+        }
+
+        return substr($reference, strlen('Organization/'));
     }
 
     public function kirimUlang(int $kunjunganId): void
