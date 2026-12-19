@@ -11,6 +11,7 @@ use App\Models\Perawat;
 use App\Models\Poli;
 use App\Models\SatuSehatId;
 use App\Models\User;
+use App\Services\SatuSehat\Paket\ConditionResource;
 use App\Services\SatuSehat\Paket\EncounterResource;
 use App\Services\SatuSehat\Paket\KekuranganData;
 use App\Services\SatuSehat\Paket\ObservationResource;
@@ -77,8 +78,9 @@ class PaketResourceTest extends TestCase
         $semua = app(PaketResourceRegistry::class)->semua();
 
         $this->assertInstanceOf(EncounterResource::class, $semua[0]);
-        $this->assertInstanceOf(ObservationResource::class, $semua[1]);
-        $this->assertSame(['encounter', 'observation'], array_map(fn (ResourceSatuSehat $r) => $r->tipe(), $semua));
+        $this->assertInstanceOf(ConditionResource::class, $semua[1]);
+        $this->assertInstanceOf(ObservationResource::class, $semua[2]);
+        $this->assertSame(['encounter', 'condition', 'observation'], array_map(fn (ResourceSatuSehat $r) => $r->tipe(), $semua));
     }
 
     public function test_encounter_menolak_jika_prasyarat_belum_terpenuhi(): void

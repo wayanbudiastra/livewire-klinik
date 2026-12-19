@@ -12,6 +12,7 @@ final class PaketResourceRegistry
     /** @var list<class-string<ResourceSatuSehat>> */
     private const KELAS = [
         EncounterResource::class,
+        ConditionResource::class,
         ObservationResource::class,
     ];
 

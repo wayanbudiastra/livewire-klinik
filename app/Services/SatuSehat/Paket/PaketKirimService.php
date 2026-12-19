@@ -4,6 +4,8 @@ namespace App\Services\SatuSehat\Paket;
 
 use App\Models\AsesmenPerawat;
 use App\Models\ConfigSatuSehat;
+use App\Models\Kunjungan;
+use App\Models\SatuSehatCondition;
 use App\Models\SatuSehatId;
 use App\Models\SatuSehatObservation;
 use App\Models\SatuSehatPaket;
@@ -14,19 +16,23 @@ use RuntimeException;
 /**
  * Mengirim item paket berurutan dari payload beku (prd/paket_pengiriman_satusehat.md, tahap 4).
  *
- * - Sebelum kirim, data sumber diperiksa. Kalau berubah, paket tidak dikirim.
- * - Item yang sudah ada di tabel sumber (satusehat_ids, satusehat_observations) tidak dikirim ulang.
- * - Placeholder referensi Encounter diganti dengan ID Encounter yang sudah tersimpan.
- * - Item yang bergantung pada Encounter ditandai gagal kalau Encounter belum ada.
- * - 400 dan 404 gagal permanen dan tidak diulang. Timeout, kuota, autentikasi, dan server
- *   menghentikan pengiriman. Sisa item tetap pending.
+ * - Data sumber diperiksa dulu. Kalau berubah, paket tidak dikirim.
+ * - Item `terkirim`, `sudah_ada`, dan `gagal` tidak dikirim lagi. Item `gagal` harus diperbaiki
+ *   lewat paket baru. Item `pending` dikirim. Item `timeout` dicari dulu, dan POST hanya dilakukan
+ *   kalau pencarian berhasil dan tidak menemukan data yang sama.
+ * - Placeholder Encounter diganti dengan ID Encounter yang sudah tersimpan.
+ * - Item yang bergantung pada Encounter ditandai gagal kalau Encounter gagal atau belum ada.
+ * - 400 dan 404 gagal permanen. Timeout, kuota, autentikasi, dan server menghentikan pengiriman.
  */
 final class PaketKirimService
 {
     private const ENDPOINT = [
         'encounter' => 'Encounter',
+        'condition' => 'Condition',
         'observation' => 'Observation',
     ];
+
+    private const SELESAI = [SatuSehatPaketItem::STATUS_TERKIRIM, SatuSehatPaketItem::STATUS_SUDAH_ADA];
 
     public function __construct(
         private readonly SatuSehatClient $client,
@@ -57,26 +63,20 @@ final class PaketKirimService
 
         $berhenti = false;
         foreach ($paket->items()->get() as $item) {
-            if (in_array($item->status, [SatuSehatPaketItem::STATUS_TERKIRIM, SatuSehatPaketItem::STATUS_SUDAH_ADA], true)) {
-                continue;
-            }
-            if ($berhenti) {
+            if ($berhenti || in_array($item->status, [...self::SELESAI, SatuSehatPaketItem::STATUS_GAGAL], true)) {
                 continue;
             }
 
-            $hasil = $this->kirimItem($item, $paket->environment);
-            if ($hasil === 'berhenti') {
+            if ($this->kirimItem($item, $paket->environment) === 'berhenti') {
                 $berhenti = true;
             }
         }
 
-        $status = $this->statusAkhir($paket->fresh());
+        $paket = $paket->fresh('items');
+        $status = $this->statusAkhir($paket);
         $paket->update(['status' => $status, 'dikirim_at' => now()]);
 
-        return [
-            'status' => $status,
-            'ringkasan' => $this->ringkasan($paket->fresh()),
-        ];
+        return ['status' => $status, 'ringkasan' => $paket->items->countBy('status')->all()];
     }
 
     /** @return 'ok'|'gagal'|'berhenti'|'lewati' */
@@ -84,17 +84,27 @@ final class PaketKirimService
     {
         $item->increment('percobaan');
 
-        if ($item->tipe === 'encounter') {
-            return $this->kirimEncounter($item, $environment);
+        if ($item->status === SatuSehatPaketItem::STATUS_TIMEOUT) {
+            $cari = $this->cari($item, $environment);
+            if (! $cari['ok']) {
+                $item->update(['error_msg' => 'Pencarian sebelum kirim ulang gagal. Tidak dikirim ulang.']);
+
+                return 'berhenti';
+            }
+            if ($cari['remote_id']) {
+                $this->simpanSumber($item, $environment, $cari['remote_id']);
+                $item->update(['status' => SatuSehatPaketItem::STATUS_SUDAH_ADA, 'remote_id' => $cari['remote_id'], 'error_msg' => null]);
+
+                return 'lewati';
+            }
         }
 
-        if ($item->tipe === 'observation') {
-            return $this->kirimObservation($item, $environment);
-        }
-
-        $item->update(['status' => SatuSehatPaketItem::STATUS_GAGAL, 'error_msg' => "Tipe '{$item->tipe}' belum didukung pengirim."]);
-
-        return 'gagal';
+        return match ($item->tipe) {
+            'encounter' => $this->kirimEncounter($item, $environment),
+            'condition' => $this->kirimCondition($item, $environment),
+            'observation' => $this->kirimObservation($item, $environment),
+            default => $this->gagalLangsung($item, "Tipe '{$item->tipe}' belum didukung pengirim."),
+        };
     }
 
     private function kirimEncounter(SatuSehatPaketItem $item, string $environment): string
@@ -106,35 +116,20 @@ final class PaketKirimService
             return 'lewati';
         }
 
-        return $this->postDanSimpan($item, $environment, fn (string $id) => SatuSehatId::updateOrCreate(
-            ['entity_type' => SatuSehatId::ENTITY_KUNJUNGAN, 'entity_id' => $item->kunjungan_id, 'environment' => $environment],
-            ['remote_id' => $id, 'status' => SatuSehatId::STATUS_SENT, 'synced_at' => now(), 'error_msg' => null],
-        ));
+        return $this->postDanSimpan($item, $environment, null);
     }
 
-    private function kirimObservation(SatuSehatPaketItem $item, string $environment): string
+    private function kirimCondition(SatuSehatPaketItem $item, string $environment): string
     {
-        // Observation bergantung pada Encounter. Kalau Encounter belum ada, item ditandai gagal.
-        $encounterId = SatuSehatId::untuk(SatuSehatId::ENTITY_KUNJUNGAN, $item->kunjungan_id, $environment)?->remote_id;
+        $encounterId = $this->encounterId($item, $environment);
         if (! $encounterId) {
-            $item->update(['status' => SatuSehatPaketItem::STATUS_GAGAL, 'error_msg' => 'Encounter kunjungan belum terkirim.']);
-
-            return 'gagal';
+            return $this->gagalLangsung($item, $this->pesanEncounter($item));
         }
 
-        if (! preg_match('/^OBS-(.+)-(\d+)$/', $item->kunci_lokal, $m)) {
-            $item->update(['status' => SatuSehatPaketItem::STATUS_GAGAL, 'error_msg' => 'Kunci item tidak dikenali.']);
-
-            return 'gagal';
-        }
-        $kode = $m[1];
-
-        $asesmen = AsesmenPerawat::where('kunjungan_id', $item->kunjungan_id)->first();
-        $sudahAda = $asesmen
-            ? SatuSehatObservation::where('asesmen_perawat_id', $asesmen->id)
-                ->where('kode', $kode)->where('environment', $environment)
-                ->whereNotNull('remote_id')->value('remote_id')
-            : null;
+        $kode = $this->kodeDariKunci($item->kunci_lokal, '/^DX-\d+-(.+)$/');
+        $sudahAda = $kode ? SatuSehatCondition::where('kunjungan_id', $item->kunjungan_id)
+            ->where('environment', $environment)->where('kode_icd10', $kode)
+            ->whereNotNull('remote_id')->value('remote_id') : null;
 
         if ($sudahAda) {
             $item->update(['status' => SatuSehatPaketItem::STATUS_SUDAH_ADA, 'remote_id' => $sudahAda]);
@@ -142,30 +137,43 @@ final class PaketKirimService
             return 'lewati';
         }
 
-        return $this->postDanSimpan($item, $environment, function (string $id) use ($asesmen, $kode, $environment) {
-            if ($asesmen) {
-                SatuSehatObservation::updateOrCreate(
-                    ['asesmen_perawat_id' => $asesmen->id, 'kode' => $kode, 'environment' => $environment],
-                    ['remote_id' => $id, 'status' => SatuSehatObservation::STATUS_SENT, 'synced_at' => now(), 'error_msg' => null],
-                );
-            }
-        }, $encounterId);
+        return $this->postDanSimpan($item, $environment, $encounterId);
+    }
+
+    private function kirimObservation(SatuSehatPaketItem $item, string $environment): string
+    {
+        $encounterId = $this->encounterId($item, $environment);
+        if (! $encounterId) {
+            return $this->gagalLangsung($item, $this->pesanEncounter($item));
+        }
+
+        $kode = $this->kodeDariKunci($item->kunci_lokal, '/^OBS-(.+)-\d+$/');
+        if (! $kode) {
+            return $this->gagalLangsung($item, 'Kunci item tidak dikenali.');
+        }
+
+        $sudahAda = $this->observationTersimpan($item, $environment, $kode);
+        if ($sudahAda) {
+            $item->update(['status' => SatuSehatPaketItem::STATUS_SUDAH_ADA, 'remote_id' => $sudahAda]);
+
+            return 'lewati';
+        }
+
+        return $this->postDanSimpan($item, $environment, $encounterId);
     }
 
     /**
-     * @param  callable(string): mixed  $simpanId
+     * @param  ?string  $encounterId  wajib untuk condition dan observation (mengganti placeholder)
      * @return 'ok'|'gagal'|'berhenti'
      */
-    private function postDanSimpan(SatuSehatPaketItem $item, string $environment, callable $simpanId, ?string $encounterId = null): string
+    private function postDanSimpan(SatuSehatPaketItem $item, string $environment, ?string $encounterId): string
     {
         $payload = $this->isiPlaceholder($item->payload, $encounterId);
-        $path = self::ENDPOINT[$item->tipe];
-
-        $r = $this->client->post($path, $payload);
+        $r = $this->client->post(self::ENDPOINT[$item->tipe], $payload);
         $id = $r['ok'] ? (string) ($r['body']['id'] ?? '') : '';
 
         if ($r['ok'] && $id !== '') {
-            $simpanId($id);
+            $this->simpanSumber($item, $environment, $id);
             $item->update(['status' => SatuSehatPaketItem::STATUS_TERKIRIM, 'remote_id' => $id, 'error_msg' => null, 'dikirim_at' => now()]);
 
             return 'ok';
@@ -175,21 +183,127 @@ final class PaketKirimService
         $pesan = $r['ok'] ? 'Respons berhasil, tetapi tanpa ID.' : ($r['pesan'] ?? $kategori);
 
         if ($kategori === 'timeout') {
-            $item->update(['status' => SatuSehatPaketItem::STATUS_TIMEOUT, 'error_msg' => $pesan]);
+            $item->update(['status' => SatuSehatPaketItem::STATUS_TIMEOUT, 'error_msg' => "[timeout] {$pesan}"]);
 
             return 'berhenti';
         }
 
-        if (in_array($kategori, ['validasi', 'tidak_ditemukan'], true) || $r['ok']) {
-            $item->update(['status' => SatuSehatPaketItem::STATUS_GAGAL, 'error_msg' => "[{$kategori}] {$pesan}"]);
-
-            return 'gagal';
-        }
-
-        // Kuota, autentikasi, atau server: hentikan.
         $item->update(['status' => SatuSehatPaketItem::STATUS_GAGAL, 'error_msg' => "[{$kategori}] {$pesan}"]);
 
-        return 'berhenti';
+        // Validasi atau tidak ditemukan: gagal permanen, lanjut ke item lain.
+        // Kuota, autentikasi, server, atau respons tanpa ID: hentikan.
+        return in_array($kategori, ['validasi', 'tidak_ditemukan'], true) ? 'gagal' : 'berhenti';
+    }
+
+    /**
+     * Mencari resource yang mungkin sudah ada di server, dipakai setelah timeout.
+     *
+     * @return array{ok: bool, kategori: string, remote_id: ?string}
+     */
+    private function cari(SatuSehatPaketItem $item, string $environment): array
+    {
+        $encounterId = $this->encounterId($item, $environment);
+        $payload = $this->isiPlaceholder($item->payload, $encounterId);
+
+        $parameter = match (true) {
+            $item->tipe === 'observation' => [
+                'patient' => $payload['subject']['reference'] ?? null,
+                'encounter' => $payload['encounter']['reference'] ?? null,
+                'code' => 'http://loinc.org|'.($payload['code']['coding'][0]['code'] ?? ''),
+            ],
+            default => isset($payload['identifier'][0]['system'], $payload['identifier'][0]['value'])
+                ? ['identifier' => $payload['identifier'][0]['system'].'|'.$payload['identifier'][0]['value']]
+                : null,
+        };
+
+        if ($parameter === null || in_array(null, $parameter, true)) {
+            return ['ok' => false, 'kategori' => 'lainnya', 'remote_id' => null];
+        }
+
+        $hasil = $this->client->get(self::ENDPOINT[$item->tipe], $parameter);
+        if (! $hasil['ok']) {
+            return ['ok' => false, 'kategori' => $hasil['kategori'], 'remote_id' => null];
+        }
+
+        $id = $hasil['body']['entry'][0]['resource']['id'] ?? null;
+
+        return ['ok' => true, 'kategori' => 'ok', 'remote_id' => $id ? (string) $id : null];
+    }
+
+    /** Menyimpan ID remote ke tabel sumber, supaya alur lama dan paket tetap satu sumber kebenaran. */
+    private function simpanSumber(SatuSehatPaketItem $item, string $environment, string $id): void
+    {
+        if ($item->tipe === 'encounter') {
+            SatuSehatId::updateOrCreate(
+                ['entity_type' => SatuSehatId::ENTITY_KUNJUNGAN, 'entity_id' => $item->kunjungan_id, 'environment' => $environment],
+                ['remote_id' => $id, 'status' => SatuSehatId::STATUS_SENT, 'synced_at' => now(), 'error_msg' => null],
+            );
+        } elseif ($item->tipe === 'condition') {
+            $kode = $this->kodeDariKunci($item->kunci_lokal, '/^DX-\d+-(.+)$/');
+            $kunjungan = Kunjungan::with('soapNote')->find($item->kunjungan_id);
+            $urutan = SatuSehatPaketItem::where('paket_id', $item->paket_id)->where('tipe', 'condition')
+                ->where('kunjungan_id', $item->kunjungan_id)->where('urutan', '<=', $item->urutan)->count();
+
+            SatuSehatCondition::updateOrCreate(
+                ['kunjungan_id' => $item->kunjungan_id, 'environment' => $environment, 'kode_icd10' => $kode],
+                [
+                    'soap_note_id' => $kunjungan?->soapNote?->id,
+                    'nama_diagnosis' => $item->payload['code']['coding'][0]['display'] ?? null,
+                    'is_primary' => $urutan === 1,
+                    'rank' => $urutan,
+                    'remote_id' => $id,
+                    'status' => SatuSehatId::STATUS_SENT,
+                    'error_msg' => null,
+                    'dikirim_pada' => now(),
+                ],
+            );
+        } elseif ($item->tipe === 'observation') {
+            $kode = $this->kodeDariKunci($item->kunci_lokal, '/^OBS-(.+)-\d+$/');
+            $asesmen = AsesmenPerawat::where('kunjungan_id', $item->kunjungan_id)->first();
+            if ($asesmen && $kode) {
+                SatuSehatObservation::updateOrCreate(
+                    ['asesmen_perawat_id' => $asesmen->id, 'kode' => $kode, 'environment' => $environment],
+                    ['remote_id' => $id, 'status' => SatuSehatObservation::STATUS_SENT, 'synced_at' => now(), 'error_msg' => null],
+                );
+            }
+        }
+    }
+
+    private function observationTersimpan(SatuSehatPaketItem $item, string $environment, string $kode): ?string
+    {
+        $asesmen = AsesmenPerawat::where('kunjungan_id', $item->kunjungan_id)->first();
+
+        return $asesmen ? SatuSehatObservation::where('asesmen_perawat_id', $asesmen->id)
+            ->where('kode', $kode)->where('environment', $environment)
+            ->whereNotNull('remote_id')->value('remote_id') : null;
+    }
+
+    private function encounterId(SatuSehatPaketItem $item, string $environment): ?string
+    {
+        return SatuSehatId::untuk(SatuSehatId::ENTITY_KUNJUNGAN, $item->kunjungan_id, $environment)?->remote_id;
+    }
+
+    private function pesanEncounter(SatuSehatPaketItem $item): string
+    {
+        $statusEncounter = SatuSehatPaketItem::where('paket_id', $item->paket_id)->where('tipe', 'encounter')
+            ->where('kunjungan_id', $item->kunjungan_id)->value('status');
+
+        return $statusEncounter === SatuSehatPaketItem::STATUS_GAGAL
+            ? 'Encounter kunjungan ini gagal dikirim, jadi item ini tidak bisa dikirim.'
+            : 'Encounter kunjungan ini belum terkirim, jadi item ini tidak bisa dikirim.';
+    }
+
+    /** @return 'gagal' */
+    private function gagalLangsung(SatuSehatPaketItem $item, string $pesan): string
+    {
+        $item->update(['status' => SatuSehatPaketItem::STATUS_GAGAL, 'error_msg' => $pesan]);
+
+        return 'gagal';
+    }
+
+    private function kodeDariKunci(string $kunci, string $pola): ?string
+    {
+        return preg_match($pola, $kunci, $m) ? $m[1] : null;
     }
 
     /** Mengganti placeholder Encounter dengan ID yang sebenarnya. Bagian lain payload tidak berubah. */
@@ -211,19 +325,14 @@ final class PaketKirimService
     private function statusAkhir(SatuSehatPaket $paket): string
     {
         $status = $paket->items->pluck('status');
-        $ok = $status->filter(fn ($s) => in_array($s, [SatuSehatPaketItem::STATUS_TERKIRIM, SatuSehatPaketItem::STATUS_SUDAH_ADA], true))->count();
-        $belum = $status->filter(fn ($s) => ! in_array($s, [SatuSehatPaketItem::STATUS_TERKIRIM, SatuSehatPaketItem::STATUS_SUDAH_ADA], true))->count();
+        $ok = $status->filter(fn ($s) => in_array($s, self::SELESAI, true))->count();
+        $belum = $status->filter(fn ($s) => ! in_array($s, [...self::SELESAI, SatuSehatPaketItem::STATUS_GAGAL], true))->count();
+        $gagal = $status->filter(fn ($s) => $s === SatuSehatPaketItem::STATUS_GAGAL)->count();
 
-        if ($belum === 0) {
+        if ($belum === 0 && $gagal === 0) {
             return SatuSehatPaket::STATUS_SELESAI;
         }
 
         return $ok > 0 ? SatuSehatPaket::STATUS_SEBAGIAN : SatuSehatPaket::STATUS_GAGAL;
-    }
-
-    /** @return array<string, int> */
-    private function ringkasan(SatuSehatPaket $paket): array
-    {
-        return $paket->items->countBy('status')->all();
     }
 }
