@@ -308,4 +308,9 @@
         </div>
     </div>
     @endif
+
+    {{-- Paket per pasien (tahap 5). Komponen dipanggil dengan nama kelas lengkap, lihat catatan di atas. --}}
+    @can('satusehat.kirim')
+        @livewire(\App\Livewire\SatuSehat\PaketPasien::class)
+    @endcan
 </div>
