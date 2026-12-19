@@ -44,8 +44,8 @@ final class EncounterBuilder
      */
     public static function build(array $d): array
     {
+        // Satu Organization ID dipakai untuk identifier sys-ids dan serviceProvider (sesuai template Postman).
         $orgId = SatuSehatFormat::idValid($d['org_id'] ?? null, 'Organization ID');
-        $orgKode = SatuSehatFormat::kodeOrganisasi($d['org_code'] ?? null);
         $localId = trim((string) ($d['local_id'] ?? ''));
         if ($localId === '') {
             throw new InvalidArgumentException('Identifier lokal Encounter wajib diisi.');
@@ -81,7 +81,7 @@ final class EncounterBuilder
         $encounter = [
             'resourceType' => 'Encounter',
             'identifier' => [[
-                'system' => "http://sys-ids.kemkes.go.id/encounter/{$orgKode}",
+                'system' => "http://sys-ids.kemkes.go.id/encounter/{$orgId}",
                 'value' => $localId,
             ]],
             'status' => 'finished',
@@ -90,6 +90,11 @@ final class EncounterBuilder
                 'code' => 'AMB',
                 'display' => 'ambulatory',
             ],
+            'serviceType' => ['coding' => [[
+                'system' => 'http://snomed.info/sct',
+                'code' => '419192003',
+                'display' => 'Internal medicine',
+            ]]],
             // Sengaja tanpa display: nama pasien tidak dikirim (lihat docblock).
             'subject' => ['reference' => "Patient/{$patientIhs}"],
             'participant' => [[
@@ -112,9 +117,11 @@ final class EncounterBuilder
                     'reference' => "Location/{$locationId}",
                     'display' => self::teksOpsional($d['location_nama'] ?? null),
                 ], fn ($v) => $v !== null),
+                'extension' => [self::kelasLayanan()],
             ]],
             'statusHistory' => self::statusHistory($mulaiStr, $dipanggilStr, $selesaiStr),
             'serviceProvider' => ['reference' => "Organization/{$orgId}"],
+            'extension' => self::extensionEncounter($d['healthcare_service_id'] ?? null),
         ];
 
         if (! empty($d['diagnosis'])) {
@@ -179,6 +186,55 @@ final class EncounterBuilder
         }
 
         return $hasil;
+    }
+
+    /**
+     * Kelas layanan rawat jalan, sesuai template Postman "Encounter - Kunjungan Baru".
+     *
+     * @return array<string, mixed>
+     */
+    private static function kelasLayanan(): array
+    {
+        return [
+            'url' => 'https://fhir.kemkes.go.id/r4/StructureDefinition/ServiceClass',
+            'extension' => [
+                ['url' => 'value', 'valueCodeableConcept' => ['coding' => [[
+                    'system' => 'http://terminology.kemkes.go.id/CodeSystem/locationServiceClass-Outpatient',
+                    'code' => 'reguler',
+                    'display' => 'Kelas Reguler',
+                ]]]],
+                ['url' => 'upgradeClassIndicator', 'valueCodeableConcept' => ['coding' => [[
+                    'system' => 'http://terminology.kemkes.go.id/CodeSystem/locationUpgradeClass',
+                    'code' => 'kelas-tetap',
+                    'display' => 'Kelas Tetap Perawatan',
+                ]]]],
+            ],
+        ];
+    }
+
+    /**
+     * Extension level Encounter, sesuai template Postman. Nilai EncounterTo* mengikuti template
+     * (returning/new). HealthcareService hanya dikirim kalau ID-nya sudah diisi.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function extensionEncounter(?string $healthcareServiceId): array
+    {
+        $extension = [
+            ['url' => 'https://fhir.kemkes.go.id/r4/StructureDefinition/EncounterToFacility', 'valueCode' => 'returning'],
+            ['url' => 'https://fhir.kemkes.go.id/r4/StructureDefinition/EncounterToSpecialty', 'valueCode' => 'new'],
+            ['url' => 'https://fhir.kemkes.go.id/r4/StructureDefinition/EncounterToEpisode', 'valueCode' => 'new'],
+        ];
+
+        $hs = trim((string) $healthcareServiceId);
+        if ($hs !== '') {
+            $extension[] = [
+                'url' => 'https://fhir.kemkes.go.id/r4/StructureDefinition/HealthcareService',
+                'valueReference' => ['reference' => "HealthcareService/{$hs}"],
+            ];
+        }
+
+        return $extension;
     }
 
     private static function teksOpsional(?string $teks): ?string

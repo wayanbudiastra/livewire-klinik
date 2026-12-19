@@ -38,7 +38,7 @@ class ConditionBuilderTest extends TestCase
         $cond = ConditionBuilder::build($this->dataValid());
 
         $this->assertSame('Condition', $cond['resourceType']);
-        $this->assertSame('http://sys-ids.kemkes.go.id/condition/'.self::KODE, $cond['identifier'][0]['system']);
+        $this->assertSame('http://sys-ids.kemkes.go.id/condition/'.self::ORG, $cond['identifier'][0]['system']);
         $this->assertSame('DX-9001', $cond['identifier'][0]['value']);
         $this->assertSame('active', $cond['clinicalStatus']['coding'][0]['code']);
         $this->assertSame('encounter-diagnosis', $cond['category'][0]['coding'][0]['code']);

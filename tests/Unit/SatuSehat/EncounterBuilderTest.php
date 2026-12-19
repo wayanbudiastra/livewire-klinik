@@ -42,8 +42,8 @@ class EncounterBuilderTest extends TestCase
 
         $this->assertSame('Encounter', $enc['resourceType']);
         $this->assertSame('finished', $enc['status']);
-        // Identifier memakai kode angka; referensi Organization memakai UUID.
-        $this->assertSame('http://sys-ids.kemkes.go.id/encounter/'.self::KODE, $enc['identifier'][0]['system']);
+        // Identifier dan serviceProvider memakai Organization ID yang sama (sesuai template Postman).
+        $this->assertSame('http://sys-ids.kemkes.go.id/encounter/'.self::ORG, $enc['identifier'][0]['system']);
         $this->assertSame('Organization/'.self::ORG, $enc['serviceProvider']['reference']);
         $this->assertSame('KJN-101', $enc['identifier'][0]['value']);
         $this->assertSame('AMB', $enc['class']['code']);
@@ -138,20 +138,28 @@ class EncounterBuilderTest extends TestCase
         EncounterBuilder::build($this->dataValid(['org_id' => 'ORG ID DENGAN SPASI']));
     }
 
-    public function test_menolak_kode_organisasi_yang_bukan_angka(): void
+    public function test_memuat_field_template_postman_service_type_kelas_dan_extension(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $enc = EncounterBuilder::build($this->dataValid());
 
-        EncounterBuilder::build($this->dataValid(['org_code' => '1000-0005']));
+        $this->assertSame('419192003', $enc['serviceType']['coding'][0]['code']);
+        $this->assertSame('reguler', $enc['location'][0]['extension'][0]['extension'][0]['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('kelas-tetap', $enc['location'][0]['extension'][0]['extension'][1]['valueCodeableConcept']['coding'][0]['code']);
+
+        $urls = array_column($enc['extension'], 'url');
+        $this->assertContains('https://fhir.kemkes.go.id/r4/StructureDefinition/EncounterToFacility', $urls);
+        $this->assertContains('https://fhir.kemkes.go.id/r4/StructureDefinition/EncounterToSpecialty', $urls);
+        $this->assertContains('https://fhir.kemkes.go.id/r4/StructureDefinition/EncounterToEpisode', $urls);
+        // HealthcareService belum dikonfigurasi, jadi extension-nya belum dikirim.
+        $this->assertNotContains('https://fhir.kemkes.go.id/r4/StructureDefinition/HealthcareService', $urls);
     }
 
-    public function test_menolak_jika_kode_organisasi_belum_diisi(): void
+    public function test_extension_healthcare_service_dikirim_jika_id_diisi(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $enc = EncounterBuilder::build($this->dataValid(['healthcare_service_id' => 'HS-123']));
 
-        $data = $this->dataValid();
-        unset($data['org_code']);
-        EncounterBuilder::build($data);
+        $hs = collect($enc['extension'])->firstWhere('url', 'https://fhir.kemkes.go.id/r4/StructureDefinition/HealthcareService');
+        $this->assertSame('HealthcareService/HS-123', $hs['valueReference']['reference']);
     }
 
     public function test_menolak_ihs_pasien_kosong(): void

@@ -55,10 +55,6 @@ final class PengirimanKunjunganService
             $kurang[] = "Organization ID environment {$environment} belum diisi di Setup IHS";
         }
 
-        if (! ConfigSatuSehat::config()->kodeOrganisasiUntuk($environment)) {
-            $kurang[] = "Kode Organisasi (angka) environment {$environment} belum diisi di Setup IHS";
-        }
-
         if (! $this->remoteIdAktif(SatuSehatId::ENTITY_PASIEN, $kunjungan->pasien_id, $environment)) {
             $kurang[] = 'IHS pasien belum ada';
         }
@@ -113,7 +109,6 @@ final class PengirimanKunjunganService
 
         $input = [
             'org_id' => ConfigSatuSehat::config()->organizationIdUntuk($environment),
-            'org_code' => ConfigSatuSehat::config()->kodeOrganisasiUntuk($environment),
             'local_id' => 'KJN-'.$kunjungan->id,
             'patient_ihs' => $this->remoteIdAktif(SatuSehatId::ENTITY_PASIEN, $kunjungan->pasien_id, $environment),
             'practitioner_ihs' => $this->remoteIdAktif(SatuSehatId::ENTITY_DOKTER, $kunjungan->dokter_id, $environment),
@@ -177,7 +172,6 @@ final class PengirimanKunjunganService
 
         return [
             'org_id' => ConfigSatuSehat::config()->organizationIdUntuk($environment),
-            'org_code' => ConfigSatuSehat::config()->kodeOrganisasiUntuk($environment),
             'local_id' => 'DX-'.$dx->id,
             'patient_ihs' => $this->remoteIdAktif(SatuSehatId::ENTITY_PASIEN, $kunjungan->pasien_id, $environment),
             'encounter_id' => $encounterRemoteId,
@@ -474,7 +468,6 @@ final class PengirimanKunjunganService
             foreach ($this->diagnosaDiinginkan($soap?->icd_codes ?? []) as $dx) {
                 $hasil['conditions'][] = ConditionBuilder::build([
                     'org_id' => ConfigSatuSehat::config()->organizationIdUntuk($environment),
-                    'org_code' => ConfigSatuSehat::config()->kodeOrganisasiUntuk($environment),
                     'local_id' => 'DX-PRATINJAU-'.$dx['rank'],
                     'patient_ihs' => $this->remoteIdAktif(SatuSehatId::ENTITY_PASIEN, $kunjungan->pasien_id, $environment),
                     'encounter_id' => $encounterPratinjau,
