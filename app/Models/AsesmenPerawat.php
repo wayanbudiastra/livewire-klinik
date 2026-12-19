@@ -11,7 +11,7 @@ class AsesmenPerawat extends Model
     protected $fillable = [
         'kunjungan_id', 'perawat_id',
         'berat_badan', 'tinggi_badan',
-        'tekanan_darah', 'nadi', 'frekuensi_napas', 'suhu', 'saturasi', 'gds',
+        'tekanan_darah', 'tekanan_sistolik', 'tekanan_diastolik', 'nadi', 'frekuensi_napas', 'suhu', 'saturasi', 'gds',
         'anamnesis_awal',
         // Finalisasi oleh perawat -- begitu di-final, kasir sudah boleh
         // memproses pembayaran tanpa menunggu SOAP Note dokter.
@@ -21,12 +21,12 @@ class AsesmenPerawat extends Model
     protected function casts(): array
     {
         return [
-            'berat_badan'  => 'decimal:2',
+            'berat_badan' => 'decimal:2',
             'tinggi_badan' => 'decimal:2',
-            'suhu'         => 'decimal:1',
-            'saturasi'     => 'decimal:1',
-            'gds'          => 'decimal:2',
-            'is_final'     => 'boolean',
+            'suhu' => 'decimal:1',
+            'saturasi' => 'decimal:1',
+            'gds' => 'decimal:2',
+            'is_final' => 'boolean',
             'finalized_at' => 'datetime',
         ];
     }
@@ -52,8 +52,10 @@ class AsesmenPerawat extends Model
         $tb = (float) $this->tinggi_badan;
         if ($bb > 0 && $tb > 0) {
             $tbMeter = $tb / 100;
+
             return round($bb / ($tbMeter * $tbMeter), 1);
         }
+
         return null;
     }
 }
