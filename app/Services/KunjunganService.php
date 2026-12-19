@@ -100,16 +100,22 @@ class KunjunganService
         ];
         $hariEnum = $hariMap[$hari] ?? $hari;
 
+        // Poli yang sudah dinonaktifkan di Master Data Poli TIDAK boleh
+        // muncul di sini, walau mapping dokter-nya (dokter_poli) masih
+        // aktif -- dulu hanya dokter_poli.is_aktif yang dicek.
         return \App\Models\Dokter::with(['user:id,nama', 'poli:id,nama,kode',
             'dokterPoli' => fn ($q) => $q->where('is_aktif', true)
+                ->whereHas('poli', fn ($p) => $p->where('is_active', true))
                 ->with(['poli:id,nama,kode',
                     'jadwalPraktek' => fn ($jq) => $jq->where('hari', $hariEnum)->where('is_aktif', true),
                 ]),
         ])
         ->whereHas('user', fn ($q) => $q->where('is_active', true))
         ->when($spesialisasi, fn ($q, $s) => $q->where('spesialisasi', 'like', "%{$s}%"))
-        ->whereHas('dokterPoli.jadwalPraktek', fn ($q) =>
-            $q->where('hari', $hariEnum)->where('is_aktif', true))
+        ->whereHas('dokterPoli', fn ($q) => $q->where('is_aktif', true)
+            ->whereHas('poli', fn ($p) => $p->where('is_active', true))
+            ->whereHas('jadwalPraktek', fn ($jq) =>
+                $jq->where('hari', $hariEnum)->where('is_aktif', true)))
         ->get()
         ->filter(fn ($d) => $d->isSipAktif());
     }
