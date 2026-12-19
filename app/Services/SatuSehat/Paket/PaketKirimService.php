@@ -10,6 +10,8 @@ use App\Models\SatuSehatId;
 use App\Models\SatuSehatObservation;
 use App\Models\SatuSehatPaket;
 use App\Models\SatuSehatPaketItem;
+use App\Services\SatuSehat\EncounterBuilder;
+use App\Services\SatuSehat\PengirimanKunjunganService;
 use App\Services\SatuSehat\SatuSehatClient;
 use RuntimeException;
 
@@ -63,6 +65,9 @@ final class PaketKirimService
 
         $berhenti = false;
         foreach ($paket->items()->get() as $item) {
+            if ($item->tipe === 'encounter_diagnosis') {
+                continue;
+            }
             if ($berhenti || in_array($item->status, [...self::SELESAI, SatuSehatPaketItem::STATUS_GAGAL], true)) {
                 continue;
             }
@@ -70,6 +75,10 @@ final class PaketKirimService
             if ($this->kirimItem($item, $paket->environment) === 'berhenti') {
                 $berhenti = true;
             }
+        }
+
+        if (! $berhenti) {
+            $berhenti = $this->hubungkanDiagnosa($paket, $paket->environment) === 'berhenti';
         }
 
         $paket = $paket->fresh('items');
@@ -320,6 +329,81 @@ final class PaketKirimService
             'Encounter/'.$encounterId,
             $json,
         ), true);
+    }
+
+    /**
+     * PUT Encounter dengan diagnosa setelah semua Condition kunjungan terkirim.
+     * Disimpan sebagai item `encounter_diagnosis` di paket, supaya pengiriman ulang tidak mengulangnya.
+     *
+     * @return 'berhenti'|'selesai'
+     */
+    private function hubungkanDiagnosa(SatuSehatPaket $paket, string $environment): string
+    {
+        $paket->load('items');
+
+        $kunjunganIds = $paket->items->where('tipe', 'encounter')->pluck('kunjungan_id')->unique()->values();
+
+        foreach ($kunjunganIds as $kunjunganId) {
+            $encounterId = SatuSehatId::untuk(SatuSehatId::ENTITY_KUNJUNGAN, $kunjunganId, $environment)?->remote_id;
+            if (! $encounterId) {
+                continue;
+            }
+
+            $kondisi = $paket->items->where('tipe', 'condition')->where('kunjungan_id', $kunjunganId);
+            if ($kondisi->isEmpty() || $kondisi->contains(fn ($i) => ! in_array($i->status, self::SELESAI, true))) {
+                continue;
+            }
+
+            $item = $paket->items->where('tipe', 'encounter_diagnosis')->where('kunjungan_id', $kunjunganId)->first();
+            if ($item && in_array($item->status, [...self::SELESAI, SatuSehatPaketItem::STATUS_GAGAL], true)) {
+                continue;
+            }
+
+            try {
+                $kunjungan = Kunjungan::findOrFail($kunjunganId);
+                $payload = EncounterBuilder::build(
+                    app(PengirimanKunjunganService::class)->encounterInput($kunjungan, $environment, true),
+                );
+                $payload['id'] = $encounterId;
+            } catch (\Throwable $e) {
+                $item ??= SatuSehatPaketItem::create([
+                    'paket_id' => $paket->id, 'kunjungan_id' => $kunjunganId,
+                    'urutan' => $paket->items->max('urutan') + 1, 'tipe' => 'encounter_diagnosis',
+                    'kunci_lokal' => 'EDX-'.$kunjunganId, 'payload' => [], 'status' => SatuSehatPaketItem::STATUS_PENDING,
+                ]);
+                $item->update(['status' => SatuSehatPaketItem::STATUS_GAGAL, 'error_msg' => $e->getMessage()]);
+                $paket->load('items');
+
+                continue;
+            }
+
+            $item ??= SatuSehatPaketItem::create([
+                'paket_id' => $paket->id, 'kunjungan_id' => $kunjunganId,
+                'urutan' => $paket->items->max('urutan') + 1, 'tipe' => 'encounter_diagnosis',
+                'kunci_lokal' => 'EDX-'.$kunjunganId, 'payload' => $payload, 'status' => SatuSehatPaketItem::STATUS_PENDING,
+            ]);
+            $item->update(['payload' => $payload]);
+            $item->increment('percobaan');
+
+            $r = $this->client->put('Encounter/'.$encounterId, $payload);
+            if ($r['ok']) {
+                $item->update(['status' => SatuSehatPaketItem::STATUS_TERKIRIM, 'remote_id' => $encounterId, 'error_msg' => null, 'dikirim_at' => now()]);
+                $paket->load('items');
+
+                continue;
+            }
+
+            $kategori = $r['kategori'] ?? 'lainnya';
+            $item->update(['status' => $kategori === 'timeout' ? SatuSehatPaketItem::STATUS_TIMEOUT : SatuSehatPaketItem::STATUS_GAGAL,
+                'error_msg' => "[{$kategori}] ".($r['pesan'] ?? '')]);
+            $paket->load('items');
+
+            if (! in_array($kategori, ['validasi', 'tidak_ditemukan'], true)) {
+                return 'berhenti';
+            }
+        }
+
+        return 'selesai';
     }
 
     private function statusAkhir(SatuSehatPaket $paket): string

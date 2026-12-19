@@ -216,4 +216,32 @@ class PaketPengirimanLanjutanTest extends TestCase
         $this->assertSame(SatuSehatPaket::STATUS_GAGAL, $hasil['status']);
         $this->assertStringContainsString('gagal dikirim', $paket->items()->where('tipe', 'observation')->first()->error_msg);
     }
+
+    public function test_encounter_di_put_dengan_diagnosa_setelah_condition_dan_tidak_diulang(): void
+    {
+        $k = $this->kunjungan(dengandiagnosa: true);
+        $paket = $this->bangun($k);
+
+        Http::fake([
+            '*/accesstoken*' => Http::response(['access_token' => 'token-uji', 'expires_in' => 3600], 200),
+            '*/fhir-r4/v1/Encounter' => Http::response(['id' => 'ENC-NEW'], 201),
+            '*/fhir-r4/v1/Encounter/ENC-NEW' => Http::response(['id' => 'ENC-NEW'], 200),
+            '*/fhir-r4/v1/Condition' => Http::sequence()->push(['id' => 'DX-1'], 201)->push(['id' => 'DX-2'], 201),
+            '*/fhir-r4/v1/Observation' => Http::sequence()->push(['resourceType' => 'OperationOutcome'], 400)->push(['id' => 'OBS-2'], 201)->push(['id' => 'OBS-3'], 201),
+        ]);
+
+        $pertama = app(PaketKirimService::class)->kirim($paket);
+        $this->assertSame(SatuSehatPaket::STATUS_SEBAGIAN, $pertama['status']);
+
+        $this->assertSame(1, collect(Http::recorded())->filter(fn ($p) => $p[0]->method() === 'PUT')->count());
+        Http::assertSent(fn ($req) => $req->method() === 'PUT'
+            && str_ends_with($req->url(), '/Encounter/ENC-NEW')
+            && data_get($req->data(), 'id') === 'ENC-NEW'
+            && count(data_get($req->data(), 'diagnosis', [])) === 2);
+
+        // Kirim ulang: PUT tidak diulang karena sudah tercatat sebagai item terkirim.
+        app(PaketKirimService::class)->kirim($paket->fresh('items'));
+
+        $this->assertSame(1, collect(Http::recorded())->filter(fn ($p) => $p[0]->method() === 'PUT')->count());
+    }
 }
