@@ -327,6 +327,30 @@ class MasterdataService
         return $alat;
     }
 
+    // ── Poli ─────────────────────────────────────────────────
+    // Poli TIDAK dihapus permanen -- dirujuk oleh kunjungan & mapping
+    // dokter (dokter_poli), jadi cukup dinonaktifkan (is_active=false):
+    // poli nonaktif hilang dari pilihan baru, data lama tetap utuh.
+
+    public function createPoli(array $data): Poli
+    {
+        return Poli::create($data);
+    }
+
+    public function updatePoli(int $id, array $data): Poli
+    {
+        $poli = Poli::findOrFail($id);
+        $poli->update($data);
+        return $poli;
+    }
+
+    public function toggleAktifPoli(int $id): Poli
+    {
+        $poli = Poli::findOrFail($id);
+        $poli->update(['is_active' => ! $poli->is_active]);
+        return $poli;
+    }
+
     /**
      * Impor massal dari template XLS Peralatan Medis -- urutan kolom:
      * 0=Kode, 1=Nama, 2=Merk, 3=Nomor Seri, 4=Deskripsi, 5=Status Aktif (Y/N).
