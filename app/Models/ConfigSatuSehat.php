@@ -15,6 +15,7 @@ class ConfigSatuSehat extends Model
         'is_active', 'kirim_otomatis', 'environment', 'organization_id',
         'organization_id_sandbox', 'organization_id_production',
         'organization_code_sandbox', 'organization_code_production',
+        'struktur_satusehat',
         'sandbox_client_id', 'sandbox_client_secret',
         'prod_client_id', 'prod_client_secret',
         'sandbox_last_ping_at', 'sandbox_last_ping_status',
@@ -26,6 +27,7 @@ class ConfigSatuSehat extends Model
     {
         return [
             'is_active' => 'boolean',
+            'struktur_satusehat' => 'array',
             'sandbox_last_ping_at' => 'datetime',
             'prod_last_ping_at' => 'datetime',
             // Client secret DIENKRIPSI di database (pakai APP_KEY). Dibaca &
@@ -91,6 +93,27 @@ class ConfigSatuSehat extends Model
             : $this->organization_code_sandbox;
 
         return $nilai !== null && trim($nilai) !== '' ? trim($nilai) : null;
+    }
+
+    /**
+     * ID struktur yang sudah dibuat di SATUSEHAT untuk satu environment,
+     * misalnya ['ukp' => '...', 'poli_org' => '...']. Kosong jika belum ada.
+     *
+     * @return array<string, string>
+     */
+    public function strukturUntuk(string $environment): array
+    {
+        return $this->struktur_satusehat[$environment] ?? [];
+    }
+
+    /** Simpan satu ID struktur untuk environment tertentu, tanpa menghapus yang lain. */
+    public function simpanStruktur(string $environment, string $kunci, string $id): void
+    {
+        $semua = $this->struktur_satusehat ?? [];
+        $semua[$environment][$kunci] = $id;
+
+        $this->struktur_satusehat = $semua;
+        $this->save();
     }
 
     /** Kembalikan client_id untuk environment saat ini. */
