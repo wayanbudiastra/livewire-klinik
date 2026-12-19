@@ -58,4 +58,25 @@ class AsesmenPerawat extends Model
 
         return null;
     }
+
+    /**
+     * Pecah tekanan darah "sistolik/diastolik" menjadi dua angka. Format lain menghasilkan null
+     * supaya tidak ada nilai salah yang ikut dikirim ke SATUSEHAT.
+     *
+     * @return array{0: ?int, 1: ?int}
+     */
+    public static function pecahTekanan(?string $tekanan): array
+    {
+        if ($tekanan !== null && preg_match('/^\s*(\d{2,3})\s*\/\s*(\d{2,3})\s*$/', $tekanan, $m)) {
+            return [(int) $m[1], (int) $m[2]];
+        }
+
+        return [null, null];
+    }
+
+    /** Gabungkan dua angka menjadi "sistolik/diastolik", atau null jika salah satunya kosong. */
+    public static function gabungTekanan(?int $sistolik, ?int $diastolik): ?string
+    {
+        return $sistolik !== null && $diastolik !== null ? "{$sistolik}/{$diastolik}" : null;
+    }
 }

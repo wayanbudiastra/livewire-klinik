@@ -592,6 +592,9 @@ class SoapNote extends Component
                 'berat_badan'    => $this->beratBadan      ?: null,
                 'tinggi_badan'   => $this->tinggiBadan     ?: null,
                 'tekanan_darah'  => $this->tekananDarah    ?: null,
+                // Kolom terpisah ikut diperbarui, supaya data yang dikirim ke SATUSEHAT sama dengan yang tampil.
+                'tekanan_sistolik'  => AsesmenPerawat::pecahTekanan($this->tekananDarah ?: null)[0],
+                'tekanan_diastolik' => AsesmenPerawat::pecahTekanan($this->tekananDarah ?: null)[1],
                 'nadi'           => $this->nadi            ?: null,
                 'frekuensi_napas' => $this->frekuensiNapas ?: null,
                 'suhu'           => $this->suhu            ?: null,

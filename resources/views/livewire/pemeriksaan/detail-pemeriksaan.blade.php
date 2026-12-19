@@ -276,10 +276,20 @@
                             </div>
                         </div>
                         <div class="form-group">
-                            <label class="form-label dark:text-gray-300">Tekanan Darah</label>
-                            <input wire:model="tekananDarah" type="text" placeholder="120/80"
+                            <label class="form-label dark:text-gray-300">TD Sistolik (mmHg)</label>
+                            <input wire:model.live="tekananSistolik" type="number" placeholder="120"
                                    class="form-input dark:bg-gray-800 dark:border-gray-600 dark:text-gray-200"/>
+                            @error('tekananSistolik') <p class="form-error">{{ $message }}</p> @enderror
                         </div>
+                        <div class="form-group">
+                            <label class="form-label dark:text-gray-300">TD Diastolik (mmHg)</label>
+                            <input wire:model.live="tekananDiastolik" type="number" placeholder="80"
+                                   class="form-input dark:bg-gray-800 dark:border-gray-600 dark:text-gray-200"/>
+                            @error('tekananDiastolik') <p class="form-error">{{ $message }}</p> @enderror
+                        </div>
+                        <p class="md:col-span-3 text-xs text-gray-500 dark:text-gray-400 -mt-2">
+                            Data pemeriksaan fisik (TD, nadi, RR, suhu, BB, TB) akan dikirim ke SATUSEHAT setelah asesmen perawat difinalisasi.
+                        </p>
                         <div class="form-group">
                             <label class="form-label dark:text-gray-300">Nadi (bpm)</label>
                             <input wire:model="nadi" type="number" placeholder="80"

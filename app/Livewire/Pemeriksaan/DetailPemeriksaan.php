@@ -2,8 +2,10 @@
 
 namespace App\Livewire\Pemeriksaan;
 
+use App\Models\AsesmenPerawat;
 use App\Models\Kunjungan;
 use App\Services\KunjunganService;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
@@ -20,6 +22,9 @@ class DetailPemeriksaan extends Component
     public string $beratBadan    = '';
     public string $tinggiBadan   = '';
     public string $tekananDarah  = '';
+    // Sistolik dan diastolik diisi terpisah. $tekananDarah dihitung dari keduanya.
+    public string $tekananSistolik  = '';
+    public string $tekananDiastolik = '';
     public string $nadi          = '';
     public string $frekuensiNapas = '';
     public string $suhu          = '';
@@ -63,6 +68,12 @@ class DetailPemeriksaan extends Component
             $a = $k->asesmenPerawat;
             $this->beratBadan   = $a->berat_badan   ? (string) $a->berat_badan   : '';
             $this->tinggiBadan  = $a->tinggi_badan  ? (string) $a->tinggi_badan  : '';
+            // Data lama yang hanya punya string tekanan_darah dipecah untuk ditampilkan di dua input.
+            [$sis, $dia] = $a->tekanan_sistolik !== null
+                ? [$a->tekanan_sistolik, $a->tekanan_diastolik]
+                : AsesmenPerawat::pecahTekanan($a->tekanan_darah);
+            $this->tekananSistolik = $sis !== null ? (string) $sis : '';
+            $this->tekananDiastolik = $dia !== null ? (string) $dia : '';
             $this->tekananDarah = $a->tekanan_darah ?? '';
             $this->nadi         = $a->nadi          ? (string) $a->nadi          : '';
             $this->frekuensiNapas = $a->frekuensi_napas ? (string) $a->frekuensi_napas : '';
@@ -147,11 +158,26 @@ class DetailPemeriksaan extends Component
         $this->dispatch('notify', type: 'success', message: 'Data vital & asesmen berhasil disimpan.');
     }
 
+    public function updatedTekananSistolik(): void
+    {
+        $this->tekananDarah = (string) AsesmenPerawat::gabungTekanan(
+            $this->tekananSistolik !== '' ? (int) $this->tekananSistolik : null,
+            $this->tekananDiastolik !== '' ? (int) $this->tekananDiastolik : null,
+        );
+    }
+
+    public function updatedTekananDiastolik(): void
+    {
+        $this->updatedTekananSistolik();
+    }
+
     private function persistVitals(KunjunganService $service): void
     {
         $this->validate([
             'beratBadan'  => 'nullable|numeric|min:1|max:500',
             'tinggiBadan' => 'nullable|numeric|min:1|max:300',
+            'tekananSistolik'  => 'nullable|integer|min:40|max:300',
+            'tekananDiastolik' => 'nullable|integer|min:20|max:200',
             'nadi'        => 'nullable|integer|min:1|max:300',
             'frekuensiNapas' => 'nullable|integer|min:1|max:100',
             'suhu'        => 'nullable|numeric|min:30|max:45',
@@ -159,10 +185,26 @@ class DetailPemeriksaan extends Component
             'gds'         => 'nullable|numeric|min:0|max:9999',
         ]);
 
+        // Sistolik dan diastolik harus diisi berdua, dan sistolik harus lebih besar.
+        $sis = $this->tekananSistolik !== '' ? (int) $this->tekananSistolik : null;
+        $dia = $this->tekananDiastolik !== '' ? (int) $this->tekananDiastolik : null;
+        if (($sis === null) !== ($dia === null)) {
+            throw ValidationException::withMessages([
+                'tekananDiastolik' => 'Tekanan darah harus diisi sistolik dan diastolik.',
+            ]);
+        }
+        if ($sis !== null && $sis <= $dia) {
+            throw ValidationException::withMessages([
+                'tekananSistolik' => 'Sistolik harus lebih besar dari diastolik.',
+            ]);
+        }
+
         $service->simpanAsesmen($this->kunjunganId, [
             'berat_badan'    => $this->beratBadan   ?: null,
             'tinggi_badan'   => $this->tinggiBadan  ?: null,
-            'tekanan_darah'  => $this->tekananDarah ?: null,
+            'tekanan_sistolik'  => $sis,
+            'tekanan_diastolik' => $dia,
+            'tekanan_darah'  => AsesmenPerawat::gabungTekanan($sis, $dia),
             'nadi'           => $this->nadi         ?: null,
             'frekuensi_napas' => $this->frekuensiNapas ?: null,
             'suhu'           => $this->suhu         ?: null,
