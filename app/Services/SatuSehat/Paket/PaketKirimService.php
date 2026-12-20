@@ -7,6 +7,7 @@ use App\Models\ConfigSatuSehat;
 use App\Models\Kunjungan;
 use App\Models\SatuSehatCondition;
 use App\Models\SatuSehatId;
+use App\Models\SatuSehatLog;
 use App\Models\SatuSehatObservation;
 use App\Models\SatuSehatPaket;
 use App\Models\SatuSehatPaketItem;
@@ -85,7 +86,56 @@ final class PaketKirimService
         $status = $this->statusAkhir($paket);
         $paket->update(['status' => $status, 'dikirim_at' => now()]);
 
-        return ['status' => $status, 'ringkasan' => $paket->items->countBy('status')->all()];
+        $ringkasan = $paket->items->countBy('status')->all();
+        $this->catatRingkasan($paket, $status, $ringkasan);
+
+        return ['status' => $status, 'ringkasan' => $ringkasan];
+    }
+
+    /**
+     * Satu baris ringkasan per menjalankan paket. Hanya berisi jumlah per status, tanpa data pasien.
+     *
+     * @param  array<string, int>  $ringkasan
+     */
+    private function catatRingkasan(SatuSehatPaket $paket, string $status, array $ringkasan): void
+    {
+        $teks = collect($ringkasan)->map(fn ($n, $s) => "{$s}={$n}")->implode(', ');
+
+        SatuSehatLog::catat(
+            $paket->environment,
+            'paket',
+            'satusehat_paket',
+            $paket->id,
+            'RINGKASAN',
+            'paket/'.$paket->id,
+            ['jumlah_item' => $paket->items->count()],
+            ['status' => null, 'kategori' => $status, 'remote_id' => null, 'pesan' => "status paket: {$status}; {$teks}"],
+        );
+    }
+
+    /**
+     * Mencatat setiap panggilan HTTP yang dilakukan untuk satu item. Respons hanya berisi kode dan kategori.
+     *
+     * @param  array<string, mixed>  $r  hasil dari SatuSehatClient
+     */
+    private function catatHttp(SatuSehatPaketItem $item, string $environment, string $method, string $endpoint, array $r): void
+    {
+        SatuSehatLog::catat(
+            $environment,
+            $item->tipe,
+            'satusehat_paket_item',
+            $item->id,
+            $method,
+            $endpoint,
+            ['kunci_lokal' => $item->kunci_lokal, 'paket_id' => $item->paket_id],
+            [
+                'status' => $r['status'] ?? null,
+                'kategori' => $r['kategori'] ?? 'lainnya',
+                'remote_id' => $r['remote_id'] ?? ($r['body']['id'] ?? null),
+                'pesan' => $r['pesan'] ?? null,
+            ],
+            max(1, (int) $item->percobaan),
+        );
     }
 
     /** @return 'ok'|'gagal'|'berhenti'|'lewati' */
@@ -179,6 +229,7 @@ final class PaketKirimService
     {
         $payload = $this->isiPlaceholder($item->payload, $encounterId);
         $r = $this->client->post(self::ENDPOINT[$item->tipe], $payload);
+        $this->catatHttp($item, $environment, 'POST', self::ENDPOINT[$item->tipe], $r);
         $id = $r['ok'] ? (string) ($r['body']['id'] ?? '') : '';
 
         if ($r['ok'] && $id !== '') {
@@ -230,6 +281,7 @@ final class PaketKirimService
         }
 
         $hasil = $this->client->get(self::ENDPOINT[$item->tipe], $parameter);
+        $this->catatHttp($item, $environment, 'GET', self::ENDPOINT[$item->tipe], $hasil);
         if (! $hasil['ok']) {
             return ['ok' => false, 'kategori' => $hasil['kategori'], 'remote_id' => null];
         }
@@ -385,7 +437,28 @@ final class PaketKirimService
             $item->update(['payload' => $payload]);
             $item->increment('percobaan');
 
+            // Setelah timeout, cek dulu. Kalau diagnosa sudah tersambung di server, PUT tidak dilakukan.
+            if ($item->status === SatuSehatPaketItem::STATUS_TIMEOUT) {
+                $cek = $this->client->get('Encounter/'.$encounterId);
+                $this->catatHttp($item, $environment, 'GET', 'Encounter/'.$encounterId, $cek);
+
+                if (! $cek['ok']) {
+                    $item->update(['error_msg' => '[timeout] Pemeriksaan Encounter sebelum kirim ulang gagal. Tidak dikirim ulang.']);
+                    $paket->load('items');
+
+                    return 'berhenti';
+                }
+
+                if (count($cek['body']['diagnosis'] ?? []) >= count($payload['diagnosis'] ?? [])) {
+                    $item->update(['status' => SatuSehatPaketItem::STATUS_SUDAH_ADA, 'remote_id' => $encounterId, 'error_msg' => null]);
+                    $paket->load('items');
+
+                    continue;
+                }
+            }
+
             $r = $this->client->put('Encounter/'.$encounterId, $payload);
+            $this->catatHttp($item, $environment, 'PUT', 'Encounter/'.$encounterId, $r);
             if ($r['ok']) {
                 $item->update(['status' => SatuSehatPaketItem::STATUS_TERKIRIM, 'remote_id' => $encounterId, 'error_msg' => null, 'dikirim_at' => now()]);
                 $paket->load('items');

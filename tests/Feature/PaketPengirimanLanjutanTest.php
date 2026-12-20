@@ -10,6 +10,7 @@ use App\Models\Pasien;
 use App\Models\Perawat;
 use App\Models\Poli;
 use App\Models\SatuSehatId;
+use App\Models\SatuSehatLog;
 use App\Models\SatuSehatPaket;
 use App\Models\SatuSehatPaketItem;
 use App\Models\SoapNote;
@@ -243,5 +244,77 @@ class PaketPengirimanLanjutanTest extends TestCase
         app(PaketKirimService::class)->kirim($paket->fresh('items'));
 
         $this->assertSame(1, collect(Http::recorded())->filter(fn ($p) => $p[0]->method() === 'PUT')->count());
+    }
+
+    public function test_ringkasan_dan_setiap_panggilan_tercatat_di_log_tanpa_data_pasien(): void
+    {
+        $k = $this->kunjungan();
+        $paket = $this->bangun($k);
+
+        Http::fake([
+            '*/accesstoken*' => Http::response(['access_token' => 'token-uji', 'expires_in' => 3600], 200),
+            '*/fhir-r4/v1/Encounter' => Http::response(['id' => 'ENC-NEW'], 201),
+            '*/fhir-r4/v1/Observation' => Http::sequence()
+                ->push(['id' => 'OBS-1'], 201)->push(['id' => 'OBS-2'], 201)->push(['id' => 'OBS-3'], 201),
+        ]);
+
+        app(PaketKirimService::class)->kirim($paket);
+
+        $this->assertSame(1, SatuSehatLog::where('resource_type', 'paket')->where('local_id', $paket->id)->count());
+        $this->assertGreaterThanOrEqual(4, SatuSehatLog::where('local_type', 'satusehat_paket_item')->count());
+
+        $isi = json_encode(SatuSehatLog::all()->toArray());
+        $this->assertStringNotContainsString('Pasien Uji', $isi);
+        $this->assertStringNotContainsString('P00000000001', $isi);
+    }
+
+    public function test_put_timeout_dicek_dulu_dan_tidak_diulang_jika_diagnosa_sudah_tersambung(): void
+    {
+        $k = $this->kunjungan(dengandiagnosa: true);
+        $paket = $this->bangun($k);
+
+        $put = 0;
+        $dx = 0;
+        Http::fake(function (Request $req) use (&$put, &$dx) {
+            if (str_contains($req->url(), '/accesstoken')) {
+                return Http::response(['access_token' => 'token-uji', 'expires_in' => 3600], 200);
+            }
+            if ($req->method() === 'POST' && str_ends_with($req->url(), '/Encounter')) {
+                return Http::response(['id' => 'ENC-NEW'], 201);
+            }
+            if ($req->method() === 'POST' && str_ends_with($req->url(), '/Condition')) {
+                return Http::response(['id' => 'DX-'.(++$dx)], 201);
+            }
+            if ($req->method() === 'POST' && str_ends_with($req->url(), '/Observation')) {
+                return Http::response(['id' => 'OBS-X'], 201);
+            }
+            if ($req->method() === 'PUT') {
+                $put++;
+                if ($put === 1) {
+                    throw new ConnectionException('koneksi terputus');
+                }
+
+                return Http::response(['id' => 'ENC-NEW'], 200);
+            }
+            if ($req->method() === 'GET' && str_ends_with($req->url(), '/Encounter/ENC-NEW')) {
+                return Http::response([
+                    'id' => 'ENC-NEW',
+                    'diagnosis' => [['condition' => ['reference' => 'Condition/DX-1']], ['condition' => ['reference' => 'Condition/DX-2']]],
+                ], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $pertama = app(PaketKirimService::class)->kirim($paket);
+        $this->assertSame(SatuSehatPaket::STATUS_SEBAGIAN, $pertama['status']);
+
+        app(PaketKirimService::class)->kirim($paket->fresh('items'));
+
+        $this->assertSame(1, $put, 'PUT tidak boleh diulang jika diagnosa sudah tersambung di server');
+        $this->assertSame(
+            SatuSehatPaketItem::STATUS_SUDAH_ADA,
+            $paket->items()->where('tipe', 'encounter_diagnosis')->value('status'),
+        );
     }
 }

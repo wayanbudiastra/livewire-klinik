@@ -110,7 +110,7 @@
                             @foreach($detail->items as $item)
                                 <tr class="border-b dark:border-gray-800">
                                     <td class="py-1 pr-3">{{ $item->urutan }}</td>
-                                    <td class="py-1 pr-3">{{ $item->tipe }}</td>
+                                    <td class="py-1 pr-3">{{ ['encounter' => 'Encounter', 'condition' => 'Diagnosa (Condition)', 'observation' => 'Pemeriksaan fisik', 'encounter_diagnosis' => 'Hubungkan diagnosa ke Encounter (PUT)'][$item->tipe] ?? $item->tipe }}</td>
                                     <td class="py-1 pr-3 font-mono text-xs">{{ $item->kunci_lokal }}</td>
                                     <td class="py-1 pr-3">{{ str_replace('_', ' ', $item->status) }}</td>
                                     <td class="py-1 pr-3 text-xs text-gray-500">{{ $item->error_msg ?? ($item->remote_id ? 'ID '.$item->remote_id : '') }}</td>
