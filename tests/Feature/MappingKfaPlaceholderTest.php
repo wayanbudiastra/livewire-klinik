@@ -26,7 +26,7 @@ class MappingKfaPlaceholderTest extends TestCase
         $this->get(route('inventory.kfa.index'))
             ->assertOk()
             ->assertSee('Mapping KFA')
-            ->assertSee('masih dalam persiapan');
+            ->assertSee('klik tombol KFA di barisnya');
     }
 
     public function test_pengguna_tanpa_izin_obat_tidak_bisa_membuka_mapping_kfa(): void
