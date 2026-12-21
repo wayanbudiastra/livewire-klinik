@@ -51,9 +51,9 @@ Alergi ini dipilih dari tab Default (SNOMED CT), dengan kategori `Environment` y
 | Notes | Teks bebas | `catatan` |
 
 **Catatan dari UI:**
-- Severity terisi `Mild` secara otomatis saat baris dibuat. Ini nilai default yang bisa mengubah data kalau tidak diperiksa. Lihat bagian 8.
+- **Diputuskan (21/12):** Severity, Clinical Status, dan Verification Status wajib diisi. Severity tetap terisi Mild saat baris dibuat, sesuai capture.
 - Reaction Manifestation tampak sebagai pilihan tunggal. Belum jelas apakah satu alergi bisa punya lebih dari satu reaksi.
-- Clinical Status dan Verification Status kosong saat baris dibuat. Belum jelas apakah keduanya wajib.
+- **Diputuskan (21/12):** Clinical Status dan Verification Status wajib diisi, tanpa nilai default.
 
 **Pemetaan ke PRD:** `tipe_input` = `default`, `kode_sistem` = `snomed`, `kategori` = `environment`, `zat_nama` = "House dust / Debu rumah". Kode SNOMED debu rumah belum diketahui, karena tidak terlihat di screenshot. Kode ini perlu dari body Postman.
 
@@ -107,9 +107,9 @@ Contoh di PRD sumber memakai `+07:00`. Klinik ini berada di WITA, jadi yang dipa
 | `catatan` | text, nullable | Kolom Notes |
 | `manifestasi_kode` | varchar(30), nullable | Kode SNOMED untuk Reaction Manifestation |
 | `manifestasi_display` | varchar(255), nullable | |
-| `severity` | enum (`mild`, `moderate`, `severe`), nullable | |
-| `verifikasi` | enum (`confirmed`, `unconfirmed`, `presumed`, `refuted`, `entered-in-error`), default `confirmed` | Verification Status |
-| `status_klinis` | enum (`active`, `inactive`, `resolved`), default `active` | Tidak dihapus, hanya dinonaktifkan |
+| `severity` | enum (`mild`, `moderate`, `severe`), wajib | Default `mild` sesuai capture |
+| `verifikasi` | enum (`confirmed`, `unconfirmed`, `presumed`, `refuted`, `entered-in-error`), wajib, tanpa default | Verification Status |
+| `status_klinis` | enum (`active`, `inactive`, `resolved`), wajib, tanpa default | Tidak dihapus, hanya dinonaktifkan |
 | `tercatat_pada` | datetime | Waktu dicatat, zona WITA |
 | `dicatat_oleh` | FK ke `users` | |
 | `timestamps` | | |
