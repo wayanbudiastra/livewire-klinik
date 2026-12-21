@@ -3,6 +3,7 @@
 namespace App\Livewire\Kasir;
 
 use App\Models\Invoice;
+use App\Models\Resep;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -67,6 +68,32 @@ class RiwayatPembayaran extends Component
             )
             ->orderByDesc('updated_at')
             ->paginate(15);
+    }
+
+    /**
+     * Kunjungan (dari halaman yang sedang tampil) yang punya resep non-racikan
+     * sudah dikonfirmasi apoteker -- hanya kunjungan ini yang diberi tombol
+     * "Cetak Etiket". Logika sama dengan etiket di panel Tagihan Pasien
+     * (routes/web.php billing.etiket), dibuat satu query per halaman
+     * supaya tidak N+1.
+     *
+     * @return array<int, true>  kunjungan_id => true
+     */
+    #[Computed]
+    public function kunjunganBerEtiket(): array
+    {
+        $ids = $this->invoices->getCollection()->pluck('kunjungan_id')->filter()->unique()->values();
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        return Resep::whereIn('kunjungan_id', $ids)
+            ->where('is_locked', true)
+            ->whereDoesntHave('racikan')
+            ->distinct()
+            ->pluck('kunjungan_id')
+            ->mapWithKeys(fn ($id) => [$id => true])
+            ->all();
     }
 
     #[Computed]

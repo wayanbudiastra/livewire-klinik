@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Kasir\RiwayatPembayaran;
 use App\Models\BahanRacikan;
 use App\Models\Barang;
 use App\Models\Dokter;
@@ -17,6 +18,7 @@ use App\Services\Farmasi\ResepKonfirmasiService;
 use App\Services\InvoiceService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Hash;
+use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 
@@ -181,5 +183,43 @@ class EtiketKasirTest extends TestCase
         $response = $this->get(route('kasir.billing.etiket', $this->invoice->id));
 
         $response->assertForbidden();
+    }
+
+    // ── Riwayat Pembayaran: tombol Cetak Etiket setelah lunas ──
+
+    public function test_riwayat_pembayaran_menampilkan_cetak_etiket_untuk_lunas_dengan_resep_terkonfirmasi(): void
+    {
+        $resep = app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1 sesudah makan',
+        ]], $this->staff->id);
+        app(ResepKonfirmasiService::class)->konfirmasi($resep->id, $this->staff->id, 'kasir');
+        $this->invoice->update(['status' => 'lunas']);
+
+        Livewire::test(RiwayatPembayaran::class)
+            ->assertSee('Cetak Etiket')
+            ->assertSee(route('kasir.billing.etiket', $this->invoice->id));
+    }
+
+    public function test_riwayat_pembayaran_tidak_menampilkan_cetak_etiket_tanpa_resep_terkonfirmasi(): void
+    {
+        $this->invoice->update(['status' => 'lunas']);
+
+        Livewire::test(RiwayatPembayaran::class)
+            ->assertDontSee('Cetak Etiket');
+    }
+
+    public function test_riwayat_pembayaran_tidak_menampilkan_cetak_etiket_untuk_resep_belum_dikonfirmasi(): void
+    {
+        app(ResepKasirService::class)->simpan($this->invoice, [[
+            'barang_id' => $this->obat->id,
+            'jumlah' => 2,
+            'aturan_pakai' => '3 x 1 sesudah makan',
+        ]], $this->staff->id);
+        $this->invoice->update(['status' => 'lunas']);
+
+        Livewire::test(RiwayatPembayaran::class)
+            ->assertDontSee('Cetak Etiket');
     }
 }

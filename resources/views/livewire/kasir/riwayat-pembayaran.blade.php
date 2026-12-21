@@ -120,6 +120,13 @@
                                 </svg>
                                 Cetak
                             </a>
+                            @if (isset($this->kunjunganBerEtiket[$inv->kunjungan_id]))
+                            <a href="{{ route('kasir.billing.etiket', $inv->id) }}" target="_blank"
+                                title="Etiket obat (resep non-racikan yang sudah dikonfirmasi apoteker)"
+                                class="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-200">
+                                Cetak Etiket
+                            </a>
+                            @endif
                             @can('billing.cancel')
                             <button wire:click="batalkan({{ $inv->id }})"
                                 class="inline-flex items-center gap-1 rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100 border border-red-200">
