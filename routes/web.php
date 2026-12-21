@@ -236,7 +236,9 @@ Route::middleware(['auth', 'active'])->group(function () {
                 ->orderBy('id')
                 ->get();
 
-            return view('kasir.etiket-print', compact('billing', 'resepList'));
+            $klinik = \App\Models\Klinik::first();
+
+            return view('kasir.etiket-print', compact('billing', 'resepList', 'klinik'));
         })->name('billing.etiket');
     });
 

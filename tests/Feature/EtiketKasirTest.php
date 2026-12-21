@@ -120,6 +120,9 @@ class EtiketKasirTest extends TestCase
         $response->assertSee('Pasien Etiket Uji');
         $response->assertSee('Obat Etiket Uji');
         $response->assertSee('3 x 1 sesudah makan');
+        $response->assertSee('Patient Name');
+        $response->assertSee('DOB');
+        $response->assertSee('Medication is not refundable', false);
     }
 
     public function test_etiket_tidak_menampilkan_resep_yang_belum_dikonfirmasi(): void
