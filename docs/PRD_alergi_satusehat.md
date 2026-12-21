@@ -133,10 +133,10 @@ Kolom `pasien.alergi` tetap dan tidak diubah. Tampilan lama tidak berubah.
 4. **Body Postman untuk alergi lingkungan (debu rumah)** belum diterima. Pemilik akan mengirim terpisah. Body obat (Azithromycin) sudah diterima dan dipakai sebagai contoh.
 5. **Keunikan `identifier.value`.** Apakah `ALG-{id}` cukup unik per organisasi. Verifikasi.
 6. **Penonaktifan lewat paket berikutnya.** Usulan ini perlu dikonfirmasi, karena penonaktifan bisa terjadi jauh setelah kunjungan asal.
-7. **Wajib diisi.** Apakah SOAP boleh disimpan tanpa alergi? Di SIMRS menu ini ditandai wajib. Perlu ada pilihan "tidak ada alergi" yang tercatat, atau tidak boleh disimpan sama sekali?
-8. **Edit setelah SOAP final.** Apakah edit alergi setelah SOAP final dilakukan lewat revisi SOAP (dokter, dengan alasan, dicatat di activity log), sesuai CLAUDE.md §5?
+7. **Wajib diisi. Diputuskan (21/12):** SOAP boleh disimpan tanpa alergi hanya jika pasien memang tidak punya alergi, dan keadaan itu harus tercatat secara eksplisit lewat pilihan "tidak ada alergi". Tidak boleh dibiarkan kosong. Usulan lokasi penanda: kolom `alergi_status` (`ada` atau `tidak_ada`) pada data SOAP. Lokasinya dicek ulang saat implementasi.
+8. **Edit setelah SOAP final. Diputuskan (21/12):** lewat revisi SOAP, oleh dokter, dengan alasan, dan dicatat di activity log sesuai CLAUDE.md §5.
 9. **Tipe untuk contoh Azithromycin.** Kode 93000359 di contoh RS dipilih dari tab Default atau Zat Aktif? Jawabannya menentukan sistem kode yang dipakai untuk setiap tipe.
-10. **Sistem kode untuk Kelompok Alergi Obat.** Belum diketahui. Perlu contoh body dari Postman atau portal untuk tipe ini.
+10. **Kelompok Alergi Obat. Ditunda (21/12):** sumber data kelompok belum ada. Tipe ini tidak masuk fase pertama. Fase pertama hanya mencakup tipe Default dan Zat Aktif.
 
 ## 9. Urutan kerja
 
