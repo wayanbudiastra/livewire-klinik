@@ -102,8 +102,8 @@ Kalau belum lengkap, status ditampilkan `tidak_lengkap` beserta daftar yang kura
 
 ## 8. Pertanyaan terbuka
 
-1. **Daftar kode medication-form Kemkes** (BSxxx) dan padanan nama bentuk sediaan. Sumber: portal KFA. Pemilik akan mengirimkan.
-2. **Kode BZA dan kekuatan per zat aktif** untuk setiap produk. Sumber: portal KFA.
+1. **Kode medication-form Kemkes** (BSxxx). Diisi manual oleh pemilik di form mapping, dari portal KFA. Aplikasi tidak mengambil kode dari portal.
+2. **Kode BZA dan kekuatan per zat aktif** untuk setiap produk. Diisi manual oleh pemilik di form mapping, dari portal KFA.
 3. **Keunikan `identifier.value`.** Apakah `barang.kode` cukup unik per organisasi, atau perlu awalan. Verifikasi di sandbox.
 4. **Manufacturer.** Ditunda. Sumber data akan ditentukan nanti.
 5. **Verifikasi kode HL7 satuan** (`TAB`, dan sistem `v3-orderableDrugForm`) terhadap daftar resmi.

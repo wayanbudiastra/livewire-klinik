@@ -7,6 +7,16 @@ Sumber: `docs/PRD_alergyintoleran.md` (contoh request Postman, tidak diubah).
 
 Mengirim alergi pasien ke SATUSEHAT sebagai `AllergyIntolerance`, dengan alergi terstruktur yang dicatat dari kunjungan. Alergi yang sekarang hanya berupa teks bebas di `pasien.alergi` tidak bisa dikirim, karena SATUSEHAT membutuhkan kode.
 
+## 1a. Contoh dari RS (alergi obat Azithromycin, diterima 21/12)
+
+- `category`: `medication`.
+- `code.coding`: sistem `http://sys-ids.kemkes.go.id/kfa`, kode `93000359` (produk KFA, prefiks 93). Ini **kode produk**, bukan zat aktif BZA.
+- `code.text`: nama obat dan reaksi ditulis dalam satu teks, contoh "sempat gatal2 setelah minum Azitromicin 500mg".
+- `encounter`: hanya `reference`, tanpa `display`.
+- `recorder`: `Practitioner/{ihs}` dengan `display`.
+- `identifier.value`: angka 10 digit (`2024011234`). Format ini tidak wajib diikuti. Lihat bagian 8.
+- `recordedDate`: contoh memakai `+00:00`. Kita tetap memakai WITA `+08:00`.
+
 ## 2. Ruang lingkup
 
 **Masuk:**
@@ -29,7 +39,7 @@ Mengirim alergi pasien ke SATUSEHAT sebagai `AllergyIntolerance`, dengan alergi 
 | `clinicalStatus` | `active` atau `inactive` dari `status_klinis` | Konstanta sistem `allergyintolerance-clinical` |
 | `verificationStatus` | `confirmed` | Konstanta. Alergi dicatat nakes |
 | `category[]` | `kategori` | `food`, `medication`, `environment`, atau `biologic` |
-| `code.coding[0]` | `kode` dan `kode_sistem` | SNOMED untuk food dan environment. KFA BZA untuk medication |
+| `code.coding[0]` | `kode` dan `kode_sistem` | SNOMED untuk food dan environment. KFA produk (prefiks 93) untuk medication, sesuai contoh RS |
 | `code.text` | `zat_nama` dan `reaksi` | Teks bebas untuk tampilan |
 | `patient.reference` | `Patient/{ihs}` dari `satusehat_ids` (pasien) | Pasien harus sudah punya IHS |
 | `encounter.reference` | `Encounter/{id}` dari `satusehat_ids` (kunjungan) | Encounter harus sudah terkirim |
@@ -94,8 +104,8 @@ Kolom `pasien.alergi` tetap dan tidak diubah. Tampilan lama tidak berubah.
 
 1. **Alergi tanpa kunjungan.** Alergi yang diinput dari profil pasien tanpa kunjungan belum bisa dikirim karena tidak ada Encounter. Usulan: alergi wajib dicatat dalam kunjungan. Pemilik perlu menyetujui.
 2. **Sumber kode SNOMED** untuk alergi makanan dan lingkungan. Aplikasi belum punya daftar ini. Usulan: master kecil berisi alergen yang sering dipakai, dengan kode dari sumber resmi.
-3. **Alergi obat** memakai kode KFA BZA. Ini bergantung pada mapping KFA zat aktif.
-4. **Body Postman untuk alergi lingkungan (debu rumah) dan obat (azithromycin)** belum diterima. Pemilik akan mengirim terpisah. Body itu dibutuhkan untuk memastikan kode dan kategori.
+3. **Alergi obat** memakai kode KFA produk (prefiks 93), seperti contoh Azithromycin di bagian 1a. Kode diisi manual oleh pemilik dari portal KFA. Aplikasi tidak mengambil kode dari portal.
+4. **Body Postman untuk alergi lingkungan (debu rumah)** belum diterima. Pemilik akan mengirim terpisah. Body obat (Azithromycin) sudah diterima dan dipakai sebagai contoh.
 5. **Keunikan `identifier.value`.** Apakah `ALG-{id}` cukup unik per organisasi. Verifikasi.
 6. **Penonaktifan lewat paket berikutnya.** Usulan ini perlu dikonfirmasi, karena penonaktifan bisa terjadi jauh setelah kunjungan asal.
 
