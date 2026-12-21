@@ -291,6 +291,10 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::prefix('inventory')->name('inventory.')->middleware('permission:obat.view')->group(function () {
         Route::get('/', fn () => view('inventory.index'))->name('index');
 
+        // Mapping KFA (kode Kamus Farmasi dan Alat Kesehatan). Halaman ini masih placeholder
+        // sampai template KFA tersedia.
+        Route::get('/kfa', fn () => view('inventory.kfa-mapping'))->name('kfa.index');
+
         // Template XLS Master Barang -- download. Upload & impor ditangani
         // di komponen Livewire BarangTable (WithFileUploads), pola sama
         // dgn template Master Data Klinis (Tindakan/Lab/Radiologi/Peralatan).
