@@ -36,6 +36,27 @@ Mengirim alergi pasien ke SATUSEHAT sebagai `AllergyIntolerance`, dengan alergi 
 - Kode di `code` bergantung pada tipe yang dipilih, jadi tipe perlu disimpan.
 - Edit alergi setelah SOAP final mengikuti aturan revisi SOAP (CLAUDE.md §5), bukan edit langsung. Lihat bagian 8.
 
+## 1c. Contoh pengisian SIMRS: House dust / Debu rumah (SNOMED CT, diterima 21/12)
+
+Alergi ini dipilih dari tab Default (SNOMED CT), dengan kategori `Environment` yang ditampilkan otomatis.
+
+**Pilihan yang muncul di UI:**
+
+| Kolom | Pilihan di UI | Nilai FHIR yang dipakai |
+|---|---|---|
+| Severity | Mild, Moderate, Severe | `mild`, `moderate`, `severe`. UI menulis "Severee", ini salah ketik. Yang dipakai "Severe" |
+| Clinical Status | Active, Inactive, Resolved | `active`, `inactive`, `resolved` |
+| Verification Status | Unconfirmed, Presumed, Confirmed, Refuted, Entered in Error | `unconfirmed`, `presumed`, `confirmed`, `refuted`, `entered-in-error` |
+| Reaction Manifestation | Ruam, Gatal-gatal, Pembengkakan (angioedema), Hidung tersumbat (rinitis alergi), Batuk atau sesak napas (asma alergi), Mata berair atau gatal (konjungtivitis alergi), Mual, muntah, atau diare, Pusing atau kelemahan, Sesak napas parah atau penurunan tekanan darah (anafilaksis), Lainnya | Kode SNOMED per pilihan belum diketahui |
+| Notes | Teks bebas | `catatan` |
+
+**Catatan dari UI:**
+- Severity terisi `Mild` secara otomatis saat baris dibuat. Ini nilai default yang bisa mengubah data kalau tidak diperiksa. Lihat bagian 8.
+- Reaction Manifestation tampak sebagai pilihan tunggal. Belum jelas apakah satu alergi bisa punya lebih dari satu reaksi.
+- Clinical Status dan Verification Status kosong saat baris dibuat. Belum jelas apakah keduanya wajib.
+
+**Pemetaan ke PRD:** `tipe_input` = `default`, `kode_sistem` = `snomed`, `kategori` = `environment`, `zat_nama` = "House dust / Debu rumah". Kode SNOMED debu rumah belum diketahui, karena tidak terlihat di screenshot. Kode ini perlu dari body Postman.
+
 ## 2. Ruang lingkup
 
 **Masuk:**
@@ -87,8 +108,8 @@ Contoh di PRD sumber memakai `+07:00`. Klinik ini berada di WITA, jadi yang dipa
 | `manifestasi_kode` | varchar(30), nullable | Kode SNOMED untuk Reaction Manifestation |
 | `manifestasi_display` | varchar(255), nullable | |
 | `severity` | enum (`mild`, `moderate`, `severe`), nullable | |
-| `verifikasi` | enum (`confirmed`, `unconfirmed`, `refuted`, `entered-in-error`), default `confirmed` | Verification Status |
-| `status_klinis` | enum (`active`, `inactive`), default `active` | Tidak dihapus, hanya dinonaktifkan |
+| `verifikasi` | enum (`confirmed`, `unconfirmed`, `presumed`, `refuted`, `entered-in-error`), default `confirmed` | Verification Status |
+| `status_klinis` | enum (`active`, `inactive`, `resolved`), default `active` | Tidak dihapus, hanya dinonaktifkan |
 | `tercatat_pada` | datetime | Waktu dicatat, zona WITA |
 | `dicatat_oleh` | FK ke `users` | |
 | `timestamps` | | |
@@ -130,7 +151,7 @@ Kolom `pasien.alergi` tetap dan tidak diubah. Tampilan lama tidak berubah.
 1. **Alergi tanpa kunjungan.** Alergi yang diinput dari profil pasien tanpa kunjungan belum bisa dikirim karena tidak ada Encounter. Usulan: alergi wajib dicatat dalam kunjungan. Pemilik perlu menyetujui.
 2. **Sumber kode SNOMED** untuk alergi makanan dan lingkungan. Aplikasi belum punya daftar ini. Usulan: master kecil berisi alergen yang sering dipakai, dengan kode dari sumber resmi.
 3. **Alergi obat** memakai kode KFA produk (prefiks 93), seperti contoh Azithromycin di bagian 1a. Kode diisi manual oleh pemilik dari portal KFA. Aplikasi tidak mengambil kode dari portal.
-4. **Body Postman untuk alergi lingkungan (debu rumah)** belum diterima. Pemilik akan mengirim terpisah. Body obat (Azithromycin) sudah diterima dan dipakai sebagai contoh.
+4. **Body Postman untuk alergi lingkungan (debu rumah)** belum diterima. Dibutuhkan untuk kode SNOMED debu rumah. Screenshot UI sudah diterima (bagian 1c). Body obat (Azithromycin) sudah diterima dan dipakai sebagai contoh.
 5. **Keunikan `identifier.value`.** Apakah `ALG-{id}` cukup unik per organisasi. Verifikasi.
 6. **Penonaktifan lewat paket berikutnya.** Usulan ini perlu dikonfirmasi, karena penonaktifan bisa terjadi jauh setelah kunjungan asal.
 7. **Wajib diisi. Diputuskan (21/12):** SOAP boleh disimpan tanpa alergi hanya jika pasien memang tidak punya alergi, dan keadaan itu harus tercatat secara eksplisit lewat pilihan "tidak ada alergi". Tidak boleh dibiarkan kosong. Usulan lokasi penanda: kolom `alergi_status` (`ada` atau `tidak_ada`) pada data SOAP. Lokasinya dicek ulang saat implementasi.
