@@ -40,7 +40,6 @@
                 </svg>
                 Update Data
             </button>
-            <a href="{{ route('inventory.kfa.index') }}" class="btn-secondary whitespace-nowrap">Mapping KFA</a>
             <button wire:click="$dispatch('open-barang-create')" class="btn-primary whitespace-nowrap">+ Tambah Barang</button>
         </div>
     </div>
