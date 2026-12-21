@@ -51,7 +51,7 @@ Alergi ini dipilih dari tab Default (SNOMED CT), dengan kategori `Environment` y
 | Notes | Teks bebas | `catatan` |
 
 **Catatan dari UI:**
-- **Diputuskan (21/12):** Severity, Clinical Status, dan Verification Status wajib diisi. Severity tetap terisi Mild saat baris dibuat, sesuai capture.
+- **Diputuskan (21/12):** Severity, Clinical Status, dan Verification Status wajib dipilih manual, tanpa nilai default. Capture SIMRS menampilkan Mild di Severity, tetapi itu tidak dipakai sebagai default di aplikasi ini.
 - Reaction Manifestation tampak sebagai pilihan tunggal. Belum jelas apakah satu alergi bisa punya lebih dari satu reaksi.
 - **Diputuskan (21/12):** Clinical Status dan Verification Status wajib diisi, tanpa nilai default.
 
@@ -107,7 +107,7 @@ Contoh di PRD sumber memakai `+07:00`. Klinik ini berada di WITA, jadi yang dipa
 | `catatan` | text, nullable | Kolom Notes |
 | `manifestasi_kode` | varchar(30), nullable | Kode SNOMED untuk Reaction Manifestation |
 | `manifestasi_display` | varchar(255), nullable | |
-| `severity` | enum (`mild`, `moderate`, `severe`), wajib | Default `mild` sesuai capture |
+| `severity` | enum (`mild`, `moderate`, `severe`), wajib, tanpa default | Dipilih manual |
 | `verifikasi` | enum (`confirmed`, `unconfirmed`, `presumed`, `refuted`, `entered-in-error`), wajib, tanpa default | Verification Status |
 | `status_klinis` | enum (`active`, `inactive`, `resolved`), wajib, tanpa default | Tidak dihapus, hanya dinonaktifkan |
 | `tercatat_pada` | datetime | Waktu dicatat, zona WITA |
