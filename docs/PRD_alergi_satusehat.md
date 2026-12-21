@@ -1,0 +1,109 @@
+# PRD Alergi SATUSEHAT (AllergyIntolerance)
+
+Written for: pemilik repo dan pengembang yang mengerjakan modul SATUSEHAT dan Pemeriksaan.
+Sumber: `docs/PRD_alergyintoleran.md` (contoh request Postman, tidak diubah).
+
+## 1. Tujuan
+
+Mengirim alergi pasien ke SATUSEHAT sebagai `AllergyIntolerance`, dengan alergi terstruktur yang dicatat dari kunjungan. Alergi yang sekarang hanya berupa teks bebas di `pasien.alergi` tidak bisa dikirim, karena SATUSEHAT membutuhkan kode.
+
+## 2. Ruang lingkup
+
+**Masuk:**
+- Alergi terstruktur per pasien, dicatat dalam sebuah kunjungan.
+- Kategori: `food`, `medication`, `environment`, dan `biologic`.
+- Pengiriman lewat paket pasien yang sudah ada.
+- Penonaktifan alergi lewat PUT dengan `clinicalStatus` `inactive`.
+
+**Tidak masuk:**
+- Hapus alergi. Data medis tidak dihapus, hanya dinonaktifkan.
+- Backfill otomatis dari teks `pasien.alergi`. Setiap alergi lama harus diinput ulang oleh nakes.
+- Alergi tanpa kunjungan. Lihat bagian 8.
+
+## 3. Sumber data per field
+
+| Field SATUSEHAT | Sumber | Keterangan |
+|---|---|---|
+| `identifier[0].system` | `http://sys-ids.kemkes.go.id/allergy/{Org_id}` | `Org_id` dari `organizationIdUntuk(env)` |
+| `identifier[0].value` | `ALG-{pasien_alergi.id}` | Perlu dipastikan unik (lihat bagian 8) |
+| `clinicalStatus` | `active` atau `inactive` dari `status_klinis` | Konstanta sistem `allergyintolerance-clinical` |
+| `verificationStatus` | `confirmed` | Konstanta. Alergi dicatat nakes |
+| `category[]` | `kategori` | `food`, `medication`, `environment`, atau `biologic` |
+| `code.coding[0]` | `kode` dan `kode_sistem` | SNOMED untuk food dan environment. KFA BZA untuk medication |
+| `code.text` | `zat_nama` dan `reaksi` | Teks bebas untuk tampilan |
+| `patient.reference` | `Patient/{ihs}` dari `satusehat_ids` (pasien) | Pasien harus sudah punya IHS |
+| `encounter.reference` | `Encounter/{id}` dari `satusehat_ids` (kunjungan) | Encounter harus sudah terkirim |
+| `recordedDate` | `tercatat_pada` dengan zona WITA (`+08:00`) | Pakai `SatuSehatFormat::waktu()` |
+| `recorder.reference` | `Practitioner/{ihs}` dari `dicatat_oleh` | Dokter atau perawat yang mencatat, harus punya IHS |
+
+Contoh di PRD sumber memakai `+07:00`. Klinik ini berada di WITA, jadi yang dipakai `+08:00`.
+
+## 4. Data baru (additive)
+
+**Tabel baru `pasien_alergi`:**
+
+| Kolom | Tipe | Keterangan |
+|---|---|---|
+| `id` | bigint | PK |
+| `pasien_id` | FK ke `pasien` | `restrictOnDelete` |
+| `kunjungan_id` | FK ke `kunjungan`, nullable | Kunjungan tempat alergi dicatat |
+| `kategori` | enum (`food`, `medication`, `environment`, `biologic`) | |
+| `zat_nama` | varchar(150) | Nama zat untuk tampilan |
+| `kode_sistem` | enum (`snomed`, `kfa`) | |
+| `kode` | varchar(30) | Kode SNOMED atau KFA |
+| `kode_display` | varchar(255), nullable | |
+| `reaksi` | text, nullable | Gejala, teks bebas |
+| `status_klinis` | enum (`active`, `inactive`), default `active` | Tidak dihapus, hanya dinonaktifkan |
+| `tercatat_pada` | datetime | Waktu dicatat, zona WITA |
+| `dicatat_oleh` | FK ke `users` | |
+| `timestamps` | | |
+
+Kolom `pasien.alergi` tetap dan tidak diubah. Tampilan lama tidak berubah.
+
+**Remote ID:** `satusehat_ids` dengan `entity_type = 'alergi'` dan `entity_id = pasien_alergi.id`.
+
+## 5. Revisi dan audit
+
+- Alergi yang sudah terkirim tidak diedit langsung. Perubahan dilakukan dengan menonaktifkan alergi lama lalu mencatat alergi baru.
+- Penonaktifan dikirim sebagai PUT dengan `clinicalStatus` `inactive`.
+- Setiap create dan perubahan status dicatat ke activity log, dengan nilai sebelum dan sesudah, sesuai CLAUDE.md §5.
+- Log pengiriman tidak memuat nama pasien. Payload memuat `display` nama pasien karena format SATUSEHAT memintanya, tetapi tidak boleh masuk `satusehat_logs` atau pesan error.
+
+## 6. Alur kirim
+
+1. Alergi dikirim lewat **paket pasien** yang sudah ada, sebagai item baru dengan urutan 40 (setelah Encounter, Condition, dan Observation).
+2. Alergi hanya ikut paket kunjungan tempat ia dicatat. Syarat: Encounter kunjungan sudah terkirim, pasien dan pencatat punya IHS.
+3. POST `AllergyIntolerance`. Respons `id` disimpan ke `satusehat_ids`.
+4. Timeout: cari dulu dengan GET `AllergyIntolerance?identifier=http://sys-ids.kemkes.go.id/allergy/{Org_id}|ALG-{id}`. POST ulang hanya jika tidak ditemukan.
+5. 400 atau 404: ditandai gagal. Tidak diulang.
+6. Penonaktifan: PUT dikirim lewat paket berikutnya dari kunjungan tempat alergi dinonaktifkan. (Keputusan ini perlu dikonfirmasi, lihat bagian 8.)
+
+## 7. Izin dan pengujian
+
+**Izin:**
+- Catat alergi: `pemeriksaan` untuk perawat dan dokter yang sudah berhak membuka kunjungan.
+- Kirim: `satusehat.kirim`.
+
+**Pengujian:**
+- Builder: kategori, kode, referensi, dan zona waktu WITA.
+- Pastikan tidak ada nama pasien di log.
+- Sandbox: alergi membutuhkan pasien dan Encounter, jadi **tidak bisa diuji di sandbox** sampai ada NIK uji. Sementara itu, uji pakai data sintetis di test.
+- Production: satu pasien, dengan persetujuan pemilik, setelah pratinjau paket diperiksa.
+
+## 8. Pertanyaan terbuka
+
+1. **Alergi tanpa kunjungan.** Alergi yang diinput dari profil pasien tanpa kunjungan belum bisa dikirim karena tidak ada Encounter. Usulan: alergi wajib dicatat dalam kunjungan. Pemilik perlu menyetujui.
+2. **Sumber kode SNOMED** untuk alergi makanan dan lingkungan. Aplikasi belum punya daftar ini. Usulan: master kecil berisi alergen yang sering dipakai, dengan kode dari sumber resmi.
+3. **Alergi obat** memakai kode KFA BZA. Ini bergantung pada mapping KFA zat aktif.
+4. **Body Postman untuk alergi lingkungan (debu rumah) dan obat (azithromycin)** belum diterima. Pemilik akan mengirim terpisah. Body itu dibutuhkan untuk memastikan kode dan kategori.
+5. **Keunikan `identifier.value`.** Apakah `ALG-{id}` cukup unik per organisasi. Verifikasi.
+6. **Penonaktifan lewat paket berikutnya.** Usulan ini perlu dikonfirmasi, karena penonaktifan bisa terjadi jauh setelah kunjungan asal.
+
+## 9. Urutan kerja
+
+1. Migration: tabel `pasien_alergi`.
+2. Form input alergi terstruktur di Pemeriksaan (kategori, zat, kode, reaksi), dengan pembatasan hanya pada kunjungan yang sedang dikerjakan.
+3. Audit log untuk create dan perubahan status.
+4. `AllergyIntoleranceBuilder` dan item `ResourceSatuSehat` di registry dengan urutan 40.
+5. Penonaktifan dan PUT.
+6. Test, lalu uji dengan pasien produksi yang disetujui.
