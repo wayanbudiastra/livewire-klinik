@@ -126,6 +126,7 @@ class PemeriksaanAuditFixesTest extends TestCase
         Livewire::test(SoapNoteLivewire::class, ['kunjunganId' => $ctx['kunjungan']->id])
             ->set('sChiefComplaint', 'Demam')
             ->call('addDiagnosis', 'A09', 'Diarrhoea')
+            ->set('tidakAdaAlergi', true)
             ->call('simpan')
             ->assertHasNoErrors();
 
@@ -312,6 +313,7 @@ class PemeriksaanAuditFixesTest extends TestCase
 
         Livewire::test(SoapNoteLivewire::class, ['kunjunganId' => $ctx['kunjungan']->id])
             ->set('sChiefComplaint', 'Baru mulai anamnesis, belum sampai assessment')
+            ->set('tidakAdaAlergi', true)
             ->call('simpan')
             ->assertHasNoErrors();
 

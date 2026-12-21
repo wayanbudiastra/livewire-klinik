@@ -76,6 +76,7 @@ class SoapOapRestructureTest extends TestCase
             ->set('pTransportation', 'fit_to_fly')
             ->set('pEscort', 'no_escort')
             ->set('pNotes', 'Kontrol jika tidak membaik dalam 3 hari')
+            ->set('tidakAdaAlergi', true)
             ->call('simpan');
 
         $soap = SoapNoteModel::where('kunjungan_id', $ctx['kunjungan']->id)->first();

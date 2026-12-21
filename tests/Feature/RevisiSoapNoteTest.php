@@ -93,6 +93,7 @@ class RevisiSoapNoteTest extends TestCase
             ->assertSet('sedangRevisi', true)
             ->assertSet('showRevisiPrompt', false)
             ->set('sHpi', 'Demam 5 hari, direvisi')
+            ->set('tidakAdaAlergi', true)
             ->call('simpanRevisi')
             ->assertSet('sedangRevisi', false);
 

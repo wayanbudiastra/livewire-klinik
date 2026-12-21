@@ -4,11 +4,13 @@ namespace App\Livewire\Pemeriksaan;
 
 use App\Models\AsesmenPerawat;
 use App\Models\IcdDiagnosis;
+use App\Models\PasienAlergi;
 use App\Models\Kunjungan;
 use App\Models\SoapLampiran as SoapLampiranModel;
 use App\Models\SoapNote as SoapNoteModel;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -44,6 +46,8 @@ class SoapNote extends Component
     public string $sPastMedical   = '';
     public string $sPastSurgical  = '';
     public string $sAllergies     = '';
+    /** Centang "Tidak Ada Alergi": alergi_status = tidak_ada. Wajib dipilih jika tidak ada alergi tercatat. */
+    public bool $tidakAdaAlergi   = false;
     public string $sOther         = '';
 
     // ── Objective (vitals auto dari asesmen) ─────────────────
@@ -119,6 +123,7 @@ class SoapNote extends Component
         $this->sPastMedical  = $soap->s_past_medical  ?? '';
         $this->sPastSurgical = $soap->s_past_surgical ?? '';
         $this->sAllergies    = $soap->s_allergies     ?? '';
+        $this->tidakAdaAlergi = ($soap->alergi_status ?? null) === 'tidak_ada';
         $this->sOther        = $soap->s_other         ?? '';
 
         $this->oPhysicalExam          = $soap->o_physical_exam         ?? '';
@@ -350,6 +355,73 @@ class SoapNote extends Component
     public function isLocked(): bool
     {
         return $this->isFinal && ! $this->sedangRevisi;
+    }
+
+    /** Jumlah alergi terstruktur yang sudah tercatat di kunjungan ini (semua status). */
+    private function jumlahAlergi(): int
+    {
+        return PasienAlergi::where('kunjungan_id', $this->kunjunganId)->count();
+    }
+
+    /** Nilai alergi_status untuk disimpan: ada jika ada catatan alergi, tidak_ada jika dicentang. */
+    private function alergiStatus(): ?string
+    {
+        if ($this->jumlahAlergi() > 0) {
+            return 'ada';
+        }
+
+        return $this->tidakAdaAlergi ? 'tidak_ada' : null;
+    }
+
+    /**
+     * SOAP hanya boleh disimpan jika ada alergi tercatat, atau pasien memang tidak punya alergi
+     * (centang "Tidak Ada Alergi"). Keduanya tidak boleh terjadi bersamaan.
+     */
+    private function pastikanAlergiTerisi(): bool
+    {
+        $jumlah = $this->jumlahAlergi();
+
+        if ($jumlah > 0 && $this->tidakAdaAlergi) {
+            $this->dispatch('notify', type: 'error', message: 'Sudah ada alergi tercatat. Hapus centang "Tidak Ada Alergi" dulu.');
+
+            return false;
+        }
+
+        if ($jumlah === 0 && ! $this->tidakAdaAlergi) {
+            $this->dispatch('notify', type: 'error', message: 'Isi alergi pasien, atau centang "Tidak Ada Alergi" sebelum menyimpan SOAP.');
+
+            return false;
+        }
+
+        return true;
+    }
+
+    public function updatedTidakAdaAlergi(bool $value): void
+    {
+        if ($this->isLocked()) {
+            return;
+        }
+
+        if ($value && $this->jumlahAlergi() > 0) {
+            $this->tidakAdaAlergi = false;
+            $this->dispatch('notify', type: 'error', message: 'Sudah ada alergi tercatat, centang "Tidak Ada Alergi" tidak bisa dipakai.');
+
+            return;
+        }
+
+        // Saat tidak dicentang, form alergi langsung terbuka supaya alergi bisa diisi.
+        if (! $value) {
+            $this->dispatch('buka-dialog-alergi');
+        }
+    }
+
+    /** Dipanggil dialog alergi setelah alergi ditambah: centang tidak lagi berlaku. */
+    #[On('alergi-berubah')]
+    public function alergiBerubah(): void
+    {
+        if ($this->jumlahAlergi() > 0) {
+            $this->tidakAdaAlergi = false;
+        }
     }
 
     public function addDiagnosis(string $kode, string $nama): void
@@ -633,6 +705,10 @@ class SoapNote extends Component
         // simpanRevisi() sendiri, jadi ini aman jalan bareng.
         $this->authorize($this->soapId ? 'soap.edit' : 'soap.create');
 
+        if (! $this->pastikanAlergiTerisi()) {
+            return false;
+        }
+
         // Sebelumnya TIDAK ADA pengecekan status kunjungan sama sekali --
         // SOAP Note bisa terus disimpan/difinalisasi/direvisi walau
         // kunjungannya sendiri sudah dibatalkan.
@@ -649,6 +725,7 @@ class SoapNote extends Component
                 's_past_medical'           => $this->sPastMedical           ?: null,
                 's_past_surgical'          => $this->sPastSurgical          ?: null,
                 's_allergies'              => $this->sAllergies             ?: null,
+                'alergi_status'            => $this->alergiStatus(),
                 's_other'                  => $this->sOther                 ?: null,
                 'o_physical_exam'          => $this->oPhysicalExam          ?: null,
                 'o_supporting_examination' => $this->oSupportingExamination ?: null,

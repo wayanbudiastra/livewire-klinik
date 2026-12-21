@@ -113,6 +113,7 @@ class RevisiSoapTtvTest extends TestCase
             ->set('tekananDarah', '130/90')
             ->set('suhu', '37.2')
             ->set('frekuensiNapas', '24')
+            ->set('tidakAdaAlergi', true)
             ->call('simpanRevisi')
             ->assertHasNoErrors()
             ->assertSet('sedangRevisi', false);
@@ -158,6 +159,7 @@ class RevisiSoapTtvTest extends TestCase
             ->set('alasanRevisi', 'Tes validasi RR')
             ->call('konfirmasiRevisi')
             ->set('frekuensiNapas', '150')
+            ->set('tidakAdaAlergi', true)
             ->call('simpanRevisi')
             ->assertHasErrors(['frekuensiNapas']);
 
@@ -176,6 +178,7 @@ class RevisiSoapTtvTest extends TestCase
             ->call('konfirmasiRevisi')
             // Ubah hanya TTV, tidak ubah SOAP fields
             ->set('beratBadan', '70.0')
+            ->set('tidakAdaAlergi', true)
             ->call('simpanRevisi')
             ->assertHasNoErrors();
 
@@ -199,6 +202,7 @@ class RevisiSoapTtvTest extends TestCase
             ->call('konfirmasiRevisi')
             // Suhu < 30 (invalid)
             ->set('suhu', '25')
+            ->set('tidakAdaAlergi', true)
             ->call('simpanRevisi')
             ->assertHasErrors(['suhu']);
 
@@ -291,6 +295,7 @@ class RevisiSoapTtvTest extends TestCase
             ->set('nadi', '80')
             ->set('suhu', '36.5')
             ->set('saturasi', '98')
+            ->set('tidakAdaAlergi', true)
             ->call('simpanRevisi')
             ->assertHasNoErrors();
 
@@ -313,6 +318,7 @@ class RevisiSoapTtvTest extends TestCase
             ->call('konfirmasiRevisi')
             // Kosongkan GDS
             ->set('gds', '')
+            ->set('tidakAdaAlergi', true)
             ->call('simpanRevisi');
 
         $asesmen = $data['asesmen']->fresh();

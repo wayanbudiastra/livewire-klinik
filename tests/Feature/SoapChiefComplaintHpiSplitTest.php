@@ -83,6 +83,7 @@ class SoapChiefComplaintHpiSplitTest extends TestCase
             ->set('sChiefComplaint', 'Demam 3 hari')
             ->set('sHpi', 'Pasien datang dengan demam sejak 3 hari lalu, disertai batuk berdahak dan pilek.')
             ->call('addDiagnosis', 'A09', 'Diarrhoea')
+            ->set('tidakAdaAlergi', true)
             ->call('simpan');
 
         $soap = SoapNoteModel::where('kunjungan_id', $ctx['kunjungan']->id)->first();

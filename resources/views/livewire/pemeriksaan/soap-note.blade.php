@@ -220,7 +220,15 @@
                         <span class="text-red-500 text-xs ml-1">(Data dari rekam medis: {{ $this->kunjungan->pasien->alergi }})</span>
                         @endif
                     </label>
-                    <button type="button" wire:click="$dispatch('buka-dialog-alergi')" class="btn-secondary btn-sm whitespace-nowrap">Kelola alergi</button>
+                    <div class="flex items-center gap-3">
+                        <label class="inline-flex items-center gap-1 text-sm dark:text-gray-300 whitespace-nowrap">
+                            <input type="checkbox" wire:model.live="tidakAdaAlergi" @disabled($this->isLocked())
+                                   class="rounded border-gray-300 dark:bg-gray-800">
+                            Tidak Ada Alergi
+                        </label>
+                        <button type="button" wire:click="$dispatch('buka-dialog-alergi')" @disabled($tidakAdaAlergi)
+                                class="btn-secondary btn-sm whitespace-nowrap {{ $tidakAdaAlergi ? 'opacity-50 cursor-not-allowed' : '' }}">Kelola alergi</button>
+                    </div>
                     </div>
                     <textarea wire:model="{{ $this->isLocked() ? '' : 'sAllergies' }}" rows="2"
                               @if($this->isLocked()) readonly @endif

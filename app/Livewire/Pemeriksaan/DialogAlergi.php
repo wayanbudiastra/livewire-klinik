@@ -124,6 +124,7 @@ class DialogAlergi extends Component
         }
 
         $this->resetFormulir();
+        $this->dispatch('alergi-berubah');
         $this->dispatch('notify', type: 'success', message: 'Alergi dicatat.');
     }
 

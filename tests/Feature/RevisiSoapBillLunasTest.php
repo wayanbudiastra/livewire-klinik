@@ -79,6 +79,7 @@ class RevisiSoapBillLunasTest extends TestCase
             ->set('alasanRevisi', 'Koreksi anamnesis setelah cross-check')
             ->call('konfirmasiRevisi')
             ->set('sHpi', 'Demam 5 hari')
+            ->set('tidakAdaAlergi', true)
             ->call('simpanRevisi');
 
         $this->assertSame('Demam 5 hari', $this->soap->fresh()->s_hpi);
