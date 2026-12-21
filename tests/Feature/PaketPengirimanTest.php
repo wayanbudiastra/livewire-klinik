@@ -12,6 +12,7 @@ use App\Models\Poli;
 use App\Models\SatuSehatId;
 use App\Models\SatuSehatPaket;
 use App\Models\SatuSehatPaketItem;
+use App\Models\SoapNote;
 use App\Models\User;
 use App\Services\SatuSehat\Paket\PaketBuilder;
 use App\Services\SatuSehat\Paket\PaketKirimService;
@@ -90,6 +91,13 @@ class PaketPengirimanTest extends TestCase
             'is_final' => true, 'finalized_at' => Carbon::parse('2026-12-19 00:25:00', 'UTC'),
         ]);
 
+        // Encounter finished wajib punya diagnosa (SATUSEHAT 10457), jadi SOAP fixture memuat satu kode.
+        SoapNote::create([
+            'kunjungan_id' => $kunjungan->id,
+            'icd_codes' => [['kode' => 'J06.9', 'nama' => 'ISPA', 'is_primary' => true]],
+            'is_final' => true, 'finalized_at' => Carbon::parse('2026-12-19 00:25:00', 'UTC'),
+        ]);
+
         return $kunjungan;
     }
 
@@ -107,7 +115,8 @@ class PaketPengirimanTest extends TestCase
         $this->assertSame(SatuSehatPaket::STATUS_SIAP, $paket->status);
         $this->assertNotEmpty($paket->hash_sumber);
         $this->assertSame('encounter', $paket->items->first()->tipe);
-        $this->assertSame(['encounter', 'observation'], $paket->items->pluck('tipe')->unique()->values()->all());
+        // Fixture punya diagnosa, jadi Condition ikut masuk di antara Encounter dan Observation.
+        $this->assertSame(['encounter', 'condition', 'observation'], $paket->items->pluck('tipe')->unique()->values()->all());
         $this->assertSame(1, $paket->items->where('tipe', 'encounter')->count());
     }
 
@@ -144,6 +153,8 @@ class PaketPengirimanTest extends TestCase
         Http::fake([
             '*/accesstoken*' => Http::response(['access_token' => 'token-uji', 'expires_in' => 3600], 200),
             '*/fhir-r4/v1/Encounter' => Http::response(['resourceType' => 'Encounter', 'id' => 'ENC-NEW'], 201),
+            '*/fhir-r4/v1/Encounter/*' => Http::response(['resourceType' => 'Encounter', 'id' => 'ENC-NEW'], 200),
+            '*/fhir-r4/v1/Condition' => Http::response(['resourceType' => 'Condition', 'id' => 'COND-1'], 201),
             '*/fhir-r4/v1/Observation' => Http::sequence()
                 ->push(['resourceType' => 'Observation', 'id' => 'OBS-1'], 201)
                 ->push(['resourceType' => 'Observation', 'id' => 'OBS-2'], 201)
@@ -184,6 +195,8 @@ class PaketPengirimanTest extends TestCase
         Http::fake([
             '*/accesstoken*' => Http::response(['access_token' => 'token-uji', 'expires_in' => 3600], 200),
             '*/fhir-r4/v1/Encounter' => Http::response(['resourceType' => 'Encounter', 'id' => 'ENC-NEW'], 201),
+            '*/fhir-r4/v1/Encounter/*' => Http::response(['resourceType' => 'Encounter', 'id' => 'ENC-NEW'], 200),
+            '*/fhir-r4/v1/Condition' => Http::response(['resourceType' => 'Condition', 'id' => 'COND-1'], 201),
             '*/fhir-r4/v1/Observation' => Http::sequence()
                 ->push(['resourceType' => 'OperationOutcome'], 400)
                 ->push(['resourceType' => 'Observation', 'id' => 'OBS-2'], 201)

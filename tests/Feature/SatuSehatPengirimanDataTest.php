@@ -2,9 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Jobs\SatuSehat\KirimConditionJob;
-use App\Jobs\SatuSehat\KirimEncounterJob;
-use App\Jobs\SatuSehat\SelesaikanEncounterJob;
 use App\Livewire\SatuSehat\PengirimanData;
 use App\Models\ConfigSatuSehat;
 use App\Models\Dokter;
@@ -16,6 +13,7 @@ use App\Models\SatuSehatLog;
 use App\Models\SoapNote;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -168,16 +166,74 @@ class SatuSehatPengirimanDataTest extends TestCase
 
     // ── Kirim ulang manual ─────────────────────────────────────
 
-    public function test_kirim_ulang_manual_dijadwalkan_walau_saklar_kirim_otomatis_off(): void
+    public function test_kirim_langsung_berurutan_post_arrived_lalu_condition_lalu_put_finished(): void
     {
         $this->aktifkan(otomatis: false);
-        $k = $this->kunjungan('failed');
+        $k = $this->kunjungan('selesai');
         $this->actingAs($this->admin());
-        Bus::fake();
+
+        $urutan = [];
+        Http::fake(function (Request $req) use (&$urutan) {
+            $path = parse_url($req->url(), PHP_URL_PATH);
+            if (str_contains($req->url(), '/accesstoken')) {
+                return Http::response(['access_token' => 'tok-uji', 'expires_in' => 3600], 200);
+            }
+
+            $body = json_decode($req->body(), true) ?? [];
+            $urutan[] = [
+                'metode' => $req->method(),
+                'path' => $path,
+                'status' => $body['status'] ?? null,
+                'ada_diagnosis' => array_key_exists('diagnosis', $body),
+            ];
+
+            return match (true) {
+                $req->method() === 'POST' && str_ends_with($path, '/Encounter') => Http::response(['resourceType' => 'Encounter', 'id' => 'ENC-1'], 201),
+                $req->method() === 'POST' && str_ends_with($path, '/Condition') => Http::response(['resourceType' => 'Condition', 'id' => 'COND-1'], 201),
+                $req->method() === 'PUT' && str_ends_with($path, '/Encounter/ENC-1') => Http::response(['resourceType' => 'Encounter', 'id' => 'ENC-1'], 200),
+                default => Http::response(['issue' => []], 500),
+            };
+        });
 
         Livewire::test(PengirimanData::class)->call('kirimUlang', $k->id);
 
-        Bus::assertChained([KirimEncounterJob::class, KirimConditionJob::class, SelesaikanEncounterJob::class]);
+        // POST Encounter arrived tanpa diagnosa, lalu Condition, lalu PUT Encounter finished dengan diagnosa.
+        $this->assertSame(['POST', 'POST', 'PUT'], array_column($urutan, 'metode'));
+        $this->assertSame('arrived', $urutan[0]['status']);
+        $this->assertFalse($urutan[0]['ada_diagnosis']);
+        $this->assertSame('finished', $urutan[2]['status']);
+        $this->assertTrue($urutan[2]['ada_diagnosis']);
+        $this->assertSame(SatuSehatId::STATUS_SENT, SatuSehatId::untuk(SatuSehatId::ENTITY_KUNJUNGAN, $k->id, 'sandbox')?->status);
+    }
+
+    public function test_kunjungan_tanpa_diagnosa_ditahan_dan_tidak_dikirim(): void
+    {
+        $this->aktifkan(otomatis: false);
+        $k = $this->kunjungan('selesai');
+        SoapNote::where('kunjungan_id', $k->id)->update(['icd_codes' => []]);
+        $this->actingAs($this->admin());
+        Http::fake();
+
+        Livewire::test(PengirimanData::class)->call('kirimUlang', $k->id);
+
+        // Encounter finished wajib punya diagnosa (SATUSEHAT 10457): tidak ada request sama sekali.
+        Http::assertNothingSent();
+    }
+
+    public function test_kirim_ulang_manual_langsung_ke_endpoint_tanpa_antrean_walau_saklar_off(): void
+    {
+        // Tombol Kirim ulang per baris dikirim langsung (tanpa queue), walau kirim otomatis OFF.
+        $this->aktifkan(otomatis: false);
+        $k = $this->kunjungan('failed');
+        $this->actingAs($this->admin());
+        Http::fake([
+            '*/oauth2/*' => Http::response(['access_token' => 'tok-uji', 'expires_in' => 3600], 200),
+            '*' => Http::response(['issue' => []], 500),
+        ]);
+
+        Livewire::test(PengirimanData::class)->call('kirimUlang', $k->id);
+
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_contains($r->url(), '/Encounter'));
     }
 
     public function test_kirim_ulang_kunjungan_dibatalkan_ditolak(): void
@@ -550,7 +606,8 @@ class SatuSehatPengirimanDataTest extends TestCase
         $this->assertSame([], $pratinjau['kurang']);
         $this->assertNull($pratinjau['error']);
         $this->assertSame('Encounter', $pratinjau['encounter']['resourceType']);
-        $this->assertSame('finished', $pratinjau['encounter']['status']);
+        // POST pertama Encounter berstatus arrived; finished dikirim lewat PUT setelah Condition.
+        $this->assertSame('arrived', $pratinjau['encounter']['status']);
         $this->assertCount(1, $pratinjau['conditions']);
         $this->assertStringNotContainsString('Pasien Daftar', json_encode($pratinjau));
 

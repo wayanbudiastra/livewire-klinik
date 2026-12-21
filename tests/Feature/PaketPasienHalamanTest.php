@@ -13,6 +13,7 @@ use App\Models\Perawat;
 use App\Models\Poli;
 use App\Models\SatuSehatId;
 use App\Models\SatuSehatPaket;
+use App\Models\SoapNote;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
@@ -90,6 +91,13 @@ class PaketPasienHalamanTest extends TestCase
 
         AsesmenPerawat::create([
             'kunjungan_id' => $kunjungan->id, 'perawat_id' => $perawat->id, 'nadi' => 80,
+            'is_final' => true, 'finalized_at' => Carbon::parse('2026-12-19 00:25:00', 'UTC'),
+        ]);
+
+        // Encounter finished wajib punya diagnosa (SATUSEHAT 10457), jadi SOAP fixture memuat satu kode.
+        SoapNote::create([
+            'kunjungan_id' => $kunjungan->id,
+            'icd_codes' => [['kode' => 'J06.9', 'nama' => 'ISPA', 'is_primary' => true]],
             'is_final' => true, 'finalized_at' => Carbon::parse('2026-12-19 00:25:00', 'UTC'),
         ]);
 

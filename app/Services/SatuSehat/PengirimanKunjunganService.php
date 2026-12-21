@@ -71,6 +71,11 @@ final class PengirimanKunjunganService
             $kurang[] = 'Location ID poli belum diisi';
         }
 
+        // Encounter finished wajib memuat diagnosa (SATUSEHAT 10457), jadi kunjungan tanpa diagnosa ditahan.
+        if (! $this->adaDiagnosa($kunjungan)) {
+            $kurang[] = 'diagnosa belum diisi di SOAP (Encounter selesai wajib memuat diagnosa)';
+        }
+
         return $kurang;
     }
 
@@ -332,7 +337,7 @@ final class PengirimanKunjunganService
      *
      * @throws RuntimeException jika integrasi tidak aktif atau environment tidak cocok
      */
-    public function kirimManual(Kunjungan $kunjungan): array
+    public function kirimManual(Kunjungan $kunjungan, bool $langsung = false): array
     {
         $environment = $this->environmentAktif();
         ConfigSatuSehat::pastikanSiapKirim($environment);
@@ -346,7 +351,11 @@ final class PengirimanKunjunganService
         }
 
         if ($this->encounterSudahTerkirim($kunjungan, $environment)) {
-            $adaYangDikirim = $this->susunRevisi($kunjungan, $environment, manual: true);
+            $adaYangDikirim = $this->susunRevisi($kunjungan, $environment, manual: true, langsung: $langsung);
+
+            if ($langsung) {
+                return $this->hasilLangsung($kunjungan, $environment);
+            }
 
             return $adaYangDikirim
                 ? ['ok' => true, 'pesan' => 'Pengiriman diperbarui dijadwalkan.']
@@ -360,9 +369,11 @@ final class PengirimanKunjunganService
             return ['ok' => false, 'pesan' => 'Belum lengkap: '.implode(', ', $kurang).'.'];
         }
 
-        $this->susunBaru($kunjungan, $environment, manual: true);
+        $this->susunBaru($kunjungan, $environment, manual: true, langsung: $langsung);
 
-        return ['ok' => true, 'pesan' => 'Pengiriman dijadwalkan.'];
+        return $langsung
+            ? $this->hasilLangsung($kunjungan, $environment)
+            : ['ok' => true, 'pesan' => 'Pengiriman dijadwalkan.'];
     }
 
     /** Encounter kunjungan sudah berstatus sent di environment ini. */
@@ -375,26 +386,62 @@ final class PengirimanKunjunganService
      * Rantai pengiriman pertama: Encounter (tanpa diagnosa) -> Condition per diagnosa
      * -> Encounter + diagnosa. Diasumsikan prasyarat sudah diperiksa pemanggil.
      */
-    private function susunBaru(Kunjungan $kunjungan, string $environment, bool $manual): void
+    private function susunBaru(Kunjungan $kunjungan, string $environment, bool $manual, bool $langsung = false): void
     {
         $sinkron = $this->sinkronkanDiagnosa($kunjungan, $environment);
 
+        // POST Encounter (arrived) -> Condition -> PUT Encounter finished + diagnosis[]. Urutan ini wajib.
         $rantai = [new KirimEncounterJob($kunjungan->id, $environment, $manual)];
         foreach ($sinkron['kirim'] as $dxId) {
             $rantai[] = new KirimConditionJob($dxId, $environment, $manual);
         }
-        if ($sinkron['kirim'] !== []) {
-            $rantai[] = new SelesaikanEncounterJob($kunjungan->id, $environment, $manual);
+        $rantai[] = new SelesaikanEncounterJob($kunjungan->id, $environment, $manual);
+
+        $this->jalankan($rantai, $langsung);
+    }
+
+    /**
+     * Jalankan rantai job. Mode antrean (default) dikirim ke queue. Mode langsung
+     * menjalankan setiap job sekarang juga, dalam urutan yang sama, tanpa queue.
+     *
+     * @param  array<int, object>  $rantai
+     */
+    private function jalankan(array $rantai, bool $langsung): void
+    {
+        if (! $langsung) {
+            Bus::chain($rantai)->onQueue('satusehat')->dispatch();
+
+            return;
         }
 
-        Bus::chain($rantai)->onQueue('satusehat')->dispatch();
+        foreach ($rantai as $job) {
+            dispatch_sync($job);
+        }
+    }
+
+    /** Hasil pengiriman langsung: sukses bila Encounter sudah berstatus sent. */
+    private function hasilLangsung(Kunjungan $kunjungan, string $environment): array
+    {
+        $sukses = SatuSehatId::untuk(SatuSehatId::ENTITY_KUNJUNGAN, $kunjungan->id, $environment)?->status === SatuSehatId::STATUS_SENT;
+
+        return $sukses
+            ? ['ok' => true, 'pesan' => 'Terkirim ke SATUSEHAT langsung. Rincian ada di log pengiriman.']
+            : ['ok' => false, 'pesan' => 'Pengiriman belum berhasil. Lihat log pengiriman untuk penyebabnya.'];
+    }
+
+    /** Kunjungan punya minimal satu kode diagnosa di SOAP. */
+    private function adaDiagnosa(Kunjungan $kunjungan): bool
+    {
+        $kunjungan->loadMissing('soapNote');
+
+        return collect($kunjungan->soapNote?->icd_codes ?? [])->isNotEmpty();
     }
 
     /**
      * Rantai untuk Encounter yang sudah ada: kirim diagnosa yang berubah, lalu
      * perbarui diagnosis[] Encounter. Mengembalikan false jika tidak ada yang perlu dikirim.
      */
-    private function susunRevisi(Kunjungan $kunjungan, string $environment, bool $manual): bool
+    private function susunRevisi(Kunjungan $kunjungan, string $environment, bool $manual, bool $langsung = false): bool
     {
         $sinkron = $this->sinkronkanDiagnosa($kunjungan, $environment);
 
@@ -409,7 +456,7 @@ final class PengirimanKunjunganService
         // Diagnosa Encounter ikut diperbarui (termasuk saat ada yang dihapus dari SOAP).
         $rantai[] = new SelesaikanEncounterJob($kunjungan->id, $environment, $manual);
 
-        Bus::chain($rantai)->onQueue('satusehat')->dispatch();
+        $this->jalankan($rantai, $langsung);
 
         return true;
     }

@@ -36,9 +36,15 @@ class EncounterBuilderTest extends TestCase
         ], $override);
     }
 
+    /** Diagnosa minimal untuk Encounter finished (SATUSEHAT 10457). */
+    private function dx(): array
+    {
+        return [['condition_id' => 'C-1', 'rank' => 1]];
+    }
+
     public function test_struktur_dasar_encounter_finished_dengan_identifier_organisasi(): void
     {
-        $enc = EncounterBuilder::build($this->dataValid());
+        $enc = EncounterBuilder::build($this->dataValid(['diagnosis' => $this->dx()]));
 
         $this->assertSame('Encounter', $enc['resourceType']);
         $this->assertSame('finished', $enc['status']);
@@ -61,7 +67,7 @@ class EncounterBuilderTest extends TestCase
 
     public function test_status_history_lengkap_tiga_tahap_saat_pasien_pernah_dipanggil(): void
     {
-        $enc = EncounterBuilder::build($this->dataValid());
+        $enc = EncounterBuilder::build($this->dataValid(['diagnosis' => $this->dx()]));
 
         $this->assertCount(3, $enc['statusHistory']);
         $this->assertSame('arrived', $enc['statusHistory'][0]['status']);
@@ -78,7 +84,7 @@ class EncounterBuilderTest extends TestCase
 
     public function test_status_history_dilewati_in_progress_jika_belum_pernah_dipanggil(): void
     {
-        $enc = EncounterBuilder::build($this->dataValid(['dipanggil' => null]));
+        $enc = EncounterBuilder::build($this->dataValid(['dipanggil' => null, 'diagnosis' => $this->dx()]));
 
         $this->assertCount(2, $enc['statusHistory']);
         $this->assertSame(['arrived', 'finished'], array_column($enc['statusHistory'], 'status'));
@@ -122,13 +128,16 @@ class EncounterBuilderTest extends TestCase
         $this->assertArrayNotHasKey('display', $enc['diagnosis'][1]['condition']);
     }
 
-    public function test_tanpa_diagnosis_key_tidak_muncul_di_payload(): void
+    public function test_tanpa_diagnosis_encounter_dikirim_arrived_tanpa_diagnosis_dan_tanpa_selesai(): void
     {
-        // Diagnosis dikirim lewat PUT setelah Condition punya ID (Mode B),
-        // jadi POST awal Encounter memang belum memuatnya.
-        $enc = EncounterBuilder::build($this->dataValid());
+        // POST awal Encounter berstatus arrived. Diagnosis dan finished dikirim lewat PUT
+        // setelah Condition punya ID (koreksi 21 Des 2026: finished tanpa diagnosis ditolak).
+        $enc = EncounterBuilder::build($this->dataValid(['selesai' => null]));
 
+        $this->assertSame('arrived', $enc['status']);
         $this->assertArrayNotHasKey('diagnosis', $enc);
+        $this->assertArrayNotHasKey('end', $enc['period']);
+        $this->assertSame(['arrived'], array_column($enc['statusHistory'], 'status'));
     }
 
     public function test_menolak_organisasi_yang_tidak_valid(): void
@@ -197,10 +206,10 @@ class EncounterBuilderTest extends TestCase
         ]));
     }
 
-    public function test_menolak_waktu_selesai_kosong(): void
+    public function test_menolak_waktu_selesai_kosong_untuk_encounter_finished(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        EncounterBuilder::build($this->dataValid(['selesai' => null]));
+        EncounterBuilder::build($this->dataValid(['selesai' => null, 'diagnosis' => $this->dx()]));
     }
 }

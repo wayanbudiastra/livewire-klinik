@@ -120,7 +120,7 @@ resources/views/livewire/satusehat/...
 | Kunjungan dibuat, IHS pasien & dokter belum ada | Tidak ada, tandai | `blocked_master` |
 | Kunjungan dibuat, IHS lengkap | **Mode A:** POST Encounter `arrived`. **Mode B:** tidak ada | `pending` |
 | Panggil pasien (`dalam_pemeriksaan`) | **Mode A:** PUT Encounter `in-progress` | `sent` |
-| Pemeriksaan selesai (`selesai`) | **Mode A:** PUT `finished` + diagnosis[]. **Mode B:** POST Encounter langsung `finished` dengan statusHistory lengkap, lalu POST Condition, lalu PUT diagnosis[] | `sent` / `failed` |
+| Pemeriksaan selesai (`selesai`) | POST Encounter `arrived` (statusHistory arrived), lalu POST Condition, lalu PUT Encounter `finished` dengan diagnosis[] dan statusHistory lengkap. Koreksi 21 Des 2026: POST `finished` langsung ditolak SATUSEHAT (lihat bagian koreksi di bawah) | `sent` / `failed` |
 | Diagnosa berubah setelah terkirim | PUT Condition dengan ID yang sama, lalu PUT Encounter bila `diagnosis[]` berubah | `sent` |
 | Kunjungan dibatalkan | PUT Encounter status `cancelled` (hanya jika sudah pernah terkirim) | `cancelled` |
 
@@ -249,7 +249,7 @@ Menggantikan route `satusehat.pengiriman` (nama route tetap, view diganti ke kom
 ## 9. Keputusan (dijawab 17 Des 2026) dan pertanyaan terbuka
 
 **Sudah diputuskan:**
-1. **Mode pengiriman: Mode B**, Encounter dikirim sekali saat pemeriksaan selesai dengan statusHistory lengkap. Mode A ditunda. Konsekuensi: `arrived` dan `in-progress` tidak dikirim real-time di tahap 1, dan status di halaman mencerminkan kunjungan yang sudah selesai saja.
+1. **Urutan pengiriman (dikoreksi 21 Des 2026):** POST Encounter `arrived`, lalu Condition, lalu PUT Encounter `finished` dengan diagnosis[] dan statusHistory lengkap. Mode A (real-time) ditunda. Rincian dan alasan ada di bagian koreksi di bawah.
 2. **Isi log: tanpa identitas pasien.** Log hanya memuat ID, kode ICD-10, waktu, dan status HTTP (sesuai §4.5).
 3. **Location ID: diisi manual** dari dashboard SATUSEHAT ke kolom `poli.satusehat_location_id`. Tidak ada POST Location di tahap 1.
 4. **Permission: baru `satusehat.kirim`** untuk halaman dan aksi kirim, diberikan ke admin.
@@ -272,3 +272,22 @@ Menggantikan route `satusehat.pengiriman` (nama route tetap, view diganti ke kom
 ## 10. Di luar scope tahap 1
 
 Observation (tanda vital), Procedure, MedicationRequest, Composition, ServiceRequest, integrasi klaim BPJS / E-Klaim, dan pengiriman data pasien WNA tanpa NIK serta bayi baru lahir.
+
+## Koreksi 21 Des 2026: urutan kirim dan kirim ulang langsung
+
+**Penyebab.** POST Encounter berstatus `finished` tanpa `diagnosis` ditolak SATUSEHAT: HTTP 400, RuleNumber 10457, "Element not found: Encounter.diagnosis". Kejadian ini tercatat di production untuk kunjungan 21/12/2026 16:22 sampai 17:02. Tidak ada data yang tersimpan di SATUSEHAT. Urutan lama (Mode B: POST `finished`, lalu Condition, lalu PUT diagnosis) tidak bisa dijalankan. Template Postman juga memperlihatkan bahwa POST memakai `arrived` dan `finished` baru muncul bersama diagnosa.
+
+**Urutan baru.**
+1. POST Encounter dengan `status: arrived` dan `statusHistory` berisi `arrived` (start = kedatangan). Tanpa `period.end`.
+2. POST Condition untuk setiap diagnosa, merujuk ID Encounter dari langkah 1.
+3. PUT Encounter (ID dari langkah 1) dengan `status: finished`, `diagnosis[]`, `period.end`, dan `statusHistory` lengkap (`arrived`, `in-progress` jika pasien pernah dipanggil, `finished`).
+
+**Syarat kirim.** Kunjungan wajib punya minimal satu kode diagnosa di SOAP. Kunjungan tanpa diagnosa ditahan (status blokir dengan keterangan) dan tidak ada request ke SATUSEHAT.
+
+**Kirim ulang per baris dikirim langsung.** Tombol "Kirim ulang" pada satu kunjungan memanggil endpoint SATUSEHAT dalam request halaman, tanpa antrean. Hasilnya langsung tampil di halaman. Sebabnya, admin perlu hasil segera untuk satu kunjungan. Lama tunggu bisa beberapa detik per kunjungan.
+
+**Kirim ulang massal tetap lewat antrean.** Tombol "Kirim ulang yang gagal" (maks. 20) tetap memakai queue `satusehat`. 20 kunjungan secara sinkron berisiko melewati batas waktu request.
+
+**Yang tidak berubah.** Kirim otomatis tetap OFF. Penanganan 400, 404, timeout, dan rate limit sama seperti sebelumnya.
+
+**Catatan tata kelola.** CLAUDE.md §7 menyatakan pengiriman resource berjalan di queue. Kirim langsung untuk tombol per baris adalah keputusan pemilik repo (21 Des 2026). CLAUDE.md perlu diperbarui agar tidak bertentangan dengan keputusan ini.

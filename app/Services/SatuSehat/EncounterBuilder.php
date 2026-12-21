@@ -10,9 +10,10 @@ use InvalidArgumentException;
  * Susun array FHIR Encounter untuk SATUSEHAT -- TANPA HTTP, TANPA database
  * (prd/pengiriman_data_satusehat.md §4.2, §4.3).
  *
- * Hanya Mode B (keputusan 17 Des 2026): Encounter dikirim sekali saat
- * pemeriksaan selesai, langsung dengan status `finished` dan statusHistory
- * lengkap. Mode A (arrived/in-progress real-time) belum dibuat.
+ * Urutan kirim (koreksi 21 Des 2026, lihat PRD): POST Encounter berstatus
+ * `arrived` tanpa diagnosa, lalu Condition, lalu PUT Encounter `finished` dengan
+ * diagnosis[] dan statusHistory lengkap. SATUSEHAT menolak `finished` tanpa
+ * diagnosis (RuleNumber 10457), jadi status ditentukan oleh ada tidaknya diagnosa.
  *
  * Builder hanya menerima nilai yang sudah diselesaikan (ID, waktu, kode).
  * Pengambilan dari model (IHS dari satusehat_ids, waktu dari kunjungan)
@@ -59,19 +60,25 @@ final class EncounterBuilder
         $selesai = $d['selesai'] ?? null;
         $dipanggil = $d['dipanggil'] ?? null;
 
-        if ($mulai === null || $selesai === null) {
-            throw new InvalidArgumentException('Waktu kedatangan dan waktu selesai wajib diisi.');
+        // Finished hanya boleh dengan diagnosa (SATUSEHAT 10457). Tanpa diagnosa, Encounter dikirim arrived.
+        $finished = ! empty($d['diagnosis']);
+
+        if ($mulai === null) {
+            throw new InvalidArgumentException('Waktu kedatangan wajib diisi.');
+        }
+        if ($finished && $selesai === null) {
+            throw new InvalidArgumentException('Waktu selesai wajib diisi untuk Encounter finished.');
         }
 
         $mulaiStr = SatuSehatFormat::waktu($mulai);
-        $selesaiStr = SatuSehatFormat::waktu($selesai);
+        $selesaiStr = $selesai !== null ? SatuSehatFormat::waktu($selesai) : null;
         $dipanggilStr = $dipanggil !== null ? SatuSehatFormat::waktu($dipanggil) : null;
 
-        // Urutan waktu harus benar: kedatangan <= dipanggil <= selesai.
-        if (Carbon::parse($mulaiStr)->gt(Carbon::parse($selesaiStr))) {
+        // Urutan waktu harus benar: kedatangan <= dipanggil <= selesai (jika selesai sudah ada).
+        if ($selesaiStr !== null && Carbon::parse($mulaiStr)->gt(Carbon::parse($selesaiStr))) {
             throw new InvalidArgumentException('Waktu kedatangan melewati waktu selesai.');
         }
-        if ($dipanggilStr !== null && Carbon::parse($dipanggilStr)->gt(Carbon::parse($selesaiStr))) {
+        if ($selesaiStr !== null && $dipanggilStr !== null && Carbon::parse($dipanggilStr)->gt(Carbon::parse($selesaiStr))) {
             throw new InvalidArgumentException('Waktu dipanggil melewati waktu selesai.');
         }
         if ($dipanggilStr !== null && Carbon::parse($dipanggilStr)->lt(Carbon::parse($mulaiStr))) {
@@ -84,7 +91,7 @@ final class EncounterBuilder
                 'system' => "http://sys-ids.kemkes.go.id/encounter/{$orgId}",
                 'value' => $localId,
             ]],
-            'status' => 'finished',
+            'status' => $finished ? 'finished' : 'arrived',
             'class' => [
                 'system' => SatuSehatFormat::SISTEM_KODE_ENCOUNTER_AMB,
                 'code' => 'AMB',
@@ -108,10 +115,10 @@ final class EncounterBuilder
                     'display' => self::teksOpsional($d['practitioner_nama'] ?? null),
                 ], fn ($v) => $v !== null),
             ]],
-            'period' => [
+            'period' => array_filter([
                 'start' => $mulaiStr,
                 'end' => $selesaiStr,
-            ],
+            ], fn ($v) => $v !== null),
             'location' => [[
                 'location' => array_filter([
                     'reference' => "Location/{$locationId}",
@@ -119,12 +126,14 @@ final class EncounterBuilder
                 ], fn ($v) => $v !== null),
                 'extension' => [self::kelasLayanan()],
             ]],
-            'statusHistory' => self::statusHistory($mulaiStr, $dipanggilStr, $selesaiStr),
+            'statusHistory' => $finished
+                ? self::statusHistory($mulaiStr, $dipanggilStr, $selesaiStr)
+                : [['status' => 'arrived', 'period' => ['start' => $mulaiStr]]],
             'serviceProvider' => ['reference' => "Organization/{$orgId}"],
             'extension' => self::extensionEncounter($d['healthcare_service_id'] ?? null),
         ];
 
-        if (! empty($d['diagnosis'])) {
+        if ($finished) {
             $encounter['diagnosis'] = self::diagnosis($d['diagnosis']);
         }
 

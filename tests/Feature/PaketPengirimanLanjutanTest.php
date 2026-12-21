@@ -49,7 +49,7 @@ class PaketPengirimanLanjutanTest extends TestCase
         ConfigSatuSehat::clearCache();
     }
 
-    private function kunjungan(bool $dengandiagnosa = false): Kunjungan
+    private function kunjungan(bool $dengandiagnosa = true): Kunjungan
     {
         $dokterUser = User::create([
             'nama' => 'Dr. Uji '.uniqid(), 'email' => 'dokter-'.uniqid().'@example.test',
@@ -254,6 +254,8 @@ class PaketPengirimanLanjutanTest extends TestCase
         Http::fake([
             '*/accesstoken*' => Http::response(['access_token' => 'token-uji', 'expires_in' => 3600], 200),
             '*/fhir-r4/v1/Encounter' => Http::response(['id' => 'ENC-NEW'], 201),
+            '*/fhir-r4/v1/Condition' => Http::response(['id' => 'COND-1'], 201),
+            '*/fhir-r4/v1/Encounter/*' => Http::response(['id' => 'ENC-NEW'], 200),
             '*/fhir-r4/v1/Observation' => Http::sequence()
                 ->push(['id' => 'OBS-1'], 201)->push(['id' => 'OBS-2'], 201)->push(['id' => 'OBS-3'], 201),
         ]);

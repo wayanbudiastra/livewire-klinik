@@ -423,7 +423,8 @@ class PengirimanData extends Component
         }
 
         try {
-            $hasil = app(PengirimanKunjunganService::class)->kirimManual($kunjungan);
+            // Tombol per baris dikirim langsung ke SATUSEHAT, tanpa antrean.
+            $hasil = app(PengirimanKunjunganService::class)->kirimManual($kunjungan, langsung: true);
             $this->dispatch('notify', type: $hasil['ok'] ? 'success' : 'warning', message: $hasil['pesan']);
         } catch (\RuntimeException $e) {
             $this->dispatch('notify', type: 'error', message: $e->getMessage());
