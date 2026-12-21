@@ -82,7 +82,7 @@ Kalau belum lengkap, status ditampilkan `tidak_lengkap` beserta daftar yang kura
 
 1. **Pertama kali:** POST `Medication`. Respons `id` disimpan ke `satusehat_ids`.
 2. **Sudah punya ID, data sumber berubah:** PUT `Medication/{id}`. Hash data sumber dibandingkan seperti pada paket.
-3. **Timeout pada POST:** cari dulu dengan GET `Medication?identifier=http://sys-ids.kemkes.go.id/medication/{Org_id}|{barang.kode}`. POST ulang hanya jika tidak ditemukan. (Parameter pencarian ini perlu diverifikasi di sandbox.)
+3. **Timeout pada POST:** pencarian `Medication?identifier=...` dan `Medication?code=...` ditolak sandbox dengan 400 "Invalid query" (diverifikasi 21/12). Belum ada cara pencarian yang terbukti. Sampai ditemukan, item ditandai `timeout` dan **tidak di-POST ulang**. Admin memeriksa di SATUSEHAT secara manual sebelum mengirim lagi.
 4. **400 atau 404:** ditandai gagal dengan pesan dari SATUSEHAT. Tidak diulang otomatis.
 5. **Kirim:** tombol manual di halaman mapping, dengan izin `satusehat.kirim`. Tidak dipicu saat kunjungan.
 6. Setiap panggilan dicatat ke `satusehat_logs` tanpa data identitas pasien. Medication tidak memuat data pasien, tetapi aturan ini tetap berlaku.
@@ -107,6 +107,7 @@ Kalau belum lengkap, status ditampilkan `tidak_lengkap` beserta daftar yang kura
 3. **Keunikan `identifier.value`.** Apakah `barang.kode` cukup unik per organisasi, atau perlu awalan. Verifikasi di sandbox.
 4. **Manufacturer.** Ditunda. Sumber data akan ditentukan nanti.
 5. **Verifikasi kode HL7 satuan** (`TAB`, dan sistem `v3-orderableDrugForm`) terhadap daftar resmi.
+6. **Pencarian Medication setelah timeout.** `identifier` dan `code` ditolak sandbox. Perlu parameter lain yang didukung, atau keputusan untuk memakai pemeriksaan manual.
 
 ## 9. Urutan kerja
 

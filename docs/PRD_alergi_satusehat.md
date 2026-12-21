@@ -74,7 +74,7 @@ Kolom `pasien.alergi` tetap dan tidak diubah. Tampilan lama tidak berubah.
 1. Alergi dikirim lewat **paket pasien** yang sudah ada, sebagai item baru dengan urutan 40 (setelah Encounter, Condition, dan Observation).
 2. Alergi hanya ikut paket kunjungan tempat ia dicatat. Syarat: Encounter kunjungan sudah terkirim, pasien dan pencatat punya IHS.
 3. POST `AllergyIntolerance`. Respons `id` disimpan ke `satusehat_ids`.
-4. Timeout: cari dulu dengan GET `AllergyIntolerance?identifier=http://sys-ids.kemkes.go.id/allergy/{Org_id}|ALG-{id}`. POST ulang hanya jika tidak ditemukan.
+4. Timeout: cari dulu dengan GET `AllergyIntolerance?patient=Patient/{ihs}` (diverifikasi 200 di sandbox). Cocokkan `identifier.value` `ALG-{id}` pada hasil. POST ulang hanya jika tidak ditemukan. Pencarian dengan `identifier` ditolak sandbox dengan 400, jadi tidak dipakai. Bentuk identifier di respons belum diverifikasi dengan data nyata.
 5. 400 atau 404: ditandai gagal. Tidak diulang.
 6. Penonaktifan: PUT dikirim lewat paket berikutnya dari kunjungan tempat alergi dinonaktifkan. (Keputusan ini perlu dikonfirmasi, lihat bagian 8.)
 
