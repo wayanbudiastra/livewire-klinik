@@ -2,12 +2,12 @@
 
 namespace App\Livewire\SatuSehat;
 
-use App\Jobs\SatuSehat\KirimPaketJob;
 use App\Models\ConfigSatuSehat;
 use App\Models\Kunjungan;
 use App\Models\Pasien;
 use App\Models\SatuSehatPaket;
 use App\Services\SatuSehat\Paket\PaketBuilder;
+use App\Services\SatuSehat\Paket\PaketKirimService;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
@@ -126,10 +126,20 @@ class PaketPasien extends Component
             return;
         }
 
-        KirimPaketJob::dispatch($paket->id);
+        // Kirim langsung ke endpoint SATUSEHAT (tanpa antrean).
+        set_time_limit(300);
         $this->paketTerpilih = $paket->id;
 
-        $this->dispatch('notify', type: 'success', message: 'Paket dimasukkan ke antrean. Pastikan worker satusehat berjalan.');
+        try {
+            $hasil = app(PaketKirimService::class)->kirim($paket);
+        } catch (\RuntimeException $e) {
+            $this->dispatch('notify', type: 'error', message: $e->getMessage());
+
+            return;
+        }
+
+        $tipe = $hasil['status'] === SatuSehatPaket::STATUS_SELESAI ? 'success' : 'warning';
+        $this->dispatch('notify', type: $tipe, message: 'Paket dikirim. Status: '.str_replace('_', ' ', $hasil['status']).'. Rincian ada di detail paket.');
     }
 
     public function render()

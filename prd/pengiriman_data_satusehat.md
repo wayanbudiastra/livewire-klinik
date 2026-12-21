@@ -286,7 +286,7 @@ Observation (tanda vital), Procedure, MedicationRequest, Composition, ServiceReq
 
 **Kirim ulang per baris dikirim langsung.** Tombol "Kirim ulang" pada satu kunjungan memanggil endpoint SATUSEHAT dalam request halaman, tanpa antrean. Hasilnya langsung tampil di halaman. Sebabnya, admin perlu hasil segera untuk satu kunjungan. Lama tunggu bisa beberapa detik per kunjungan.
 
-**Kirim ulang massal tetap lewat antrean.** Tombol "Kirim ulang yang gagal" (maks. 20) tetap memakai queue `satusehat`. 20 kunjungan secara sinkron berisiko melewati batas waktu request.
+**Kirim ulang massal dan kirim paket juga langsung (diperluas 21 Des 2026).** Tombol "Kirim ulang yang gagal" (maks. 20) dan "Kirim paket" berjalan sinkron. Batas waktu PHP dinaikkan menjadi 300 detik supaya batch tidak terputus. Antrean `satusehat` hanya dipakai pengiriman otomatis (saklar kirim otomatis). Worker dan crontab ditunda sampai rata-rata kunjungan di atas 10 per hari, karena klinik saat ini kecil.
 
 **Yang tidak berubah.** Kirim otomatis tetap OFF. Penanganan 400, 404, timeout, dan rate limit sama seperti sebelumnya.
 

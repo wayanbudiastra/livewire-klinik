@@ -337,7 +337,7 @@ final class PengirimanKunjunganService
      *
      * @throws RuntimeException jika integrasi tidak aktif atau environment tidak cocok
      */
-    public function kirimManual(Kunjungan $kunjungan, bool $langsung = false): array
+    public function kirimManual(Kunjungan $kunjungan, bool $langsung = true): array
     {
         $environment = $this->environmentAktif();
         ConfigSatuSehat::pastikanSiapKirim($environment);

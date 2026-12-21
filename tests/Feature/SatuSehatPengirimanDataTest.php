@@ -253,16 +253,18 @@ class SatuSehatPengirimanDataTest extends TestCase
         $this->aktifkan(otomatis: false);
         $this->kunjungan('failed');
         $this->kunjungan('blocked_master');
-        $this->kunjungan('sent');
+        $terkirim = $this->kunjungan('sent');
         $this->actingAs($this->admin());
-        Bus::fake();
+        Http::fake([
+            '*/oauth2/*' => Http::response(['access_token' => 'tok-uji', 'expires_in' => 3600], 200),
+            '*' => Http::response(['issue' => []], 500),
+        ]);
 
-        Livewire::test(PengirimanData::class)
-            ->call('kirimUlangGagal')
-            // Dua kunjungan gagal/terblokir dijadwalkan; yang sudah terkirim dilewati.
-            ->assertDispatched('notify', function (string $name, array $params) {
-                return str_contains($params['message'], '2 kunjungan dijadwalkan');
-            });
+        // Kirim langsung: kunjungan gagal/terblokir diproses, yang sudah terkirim tidak disentuh.
+        Livewire::test(PengirimanData::class)->call('kirimUlangGagal');
+
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/Encounter'));
+        Http::assertNotSent(fn ($r) => str_contains($r->body(), '"KJN-'.$terkirim->id.'"'));
     }
 
     // ── Daftar, filter, ringkasan ──────────────────────────────

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Jobs\SatuSehat\KirimPaketJob;
 use App\Livewire\SatuSehat\PaketPasien;
 use App\Models\AsesmenPerawat;
 use App\Models\ConfigSatuSehat;
@@ -18,6 +17,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -119,9 +119,13 @@ class PaketPasienHalamanTest extends TestCase
         $this->assertSame(SatuSehatPaket::STATUS_SIAP, $paket->status);
     }
 
-    public function test_kirim_paket_hanya_mengantrekan_job(): void
+    public function test_kirim_paket_langsung_ke_endpoint_tanpa_antrean(): void
     {
         Queue::fake();
+        Http::fake([
+            '*/oauth2/*' => Http::response(['access_token' => 'tok-uji', 'expires_in' => 3600], 200),
+            '*' => Http::response(['issue' => []], 500),
+        ]);
         $k = $this->kunjungan();
         $this->actingAs($this->admin());
 
@@ -133,7 +137,9 @@ class PaketPasienHalamanTest extends TestCase
 
         $komponen->call('kirimPaket', $paket->id);
 
-        Queue::assertPushedOn('satusehat', KirimPaketJob::class);
+        // Kirim langsung: request keluar sekarang, dan tidak ada job di antrean.
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/Encounter'));
+        Queue::assertNothingPushed();
     }
 
     public function test_paket_environment_lain_tidak_bisa_dikirim_dari_halaman(): void

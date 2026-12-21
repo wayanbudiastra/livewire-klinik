@@ -455,14 +455,17 @@ class PengirimanData extends Component
             return;
         }
 
+        // Kirim langsung (tanpa antrean). Batas waktu PHP dinaikkan agar batch tidak terputus di tengah.
+        set_time_limit(300);
+
         $service = app(PengirimanKunjunganService::class);
-        $dijadwalkan = 0;
+        $terkirim = 0;
         $dilewati = 0;
 
         try {
             foreach (Kunjungan::whereIn('id', $ids)->get() as $kunjungan) {
-                $hasil = $service->kirimManual($kunjungan);
-                $hasil['ok'] ? $dijadwalkan++ : $dilewati++;
+                $hasil = $service->kirimManual($kunjungan, langsung: true);
+                $hasil['ok'] ? $terkirim++ : $dilewati++;
             }
         } catch (\RuntimeException $e) {
             $this->dispatch('notify', type: 'error', message: $e->getMessage());
@@ -478,8 +481,8 @@ class PengirimanData extends Component
                 ->whereIn('satusehat_ids.status', [SatuSehatId::STATUS_FAILED, SatuSehatId::STATUS_TIMEOUT, SatuSehatId::STATUS_BLOCKED_MASTER]))
             ->count();
 
-        $pesan = "{$dijadwalkan} kunjungan dijadwalkan, {$dilewati} dilewati (belum lengkap atau dibatalkan).";
-        if ($sisa > $dijadwalkan) {
+        $pesan = "{$terkirim} kunjungan terkirim, {$dilewati} belum berhasil atau dilewati. Rincian per kunjungan ada di log.";
+        if ($sisa > $terkirim) {
             $pesan .= ' Masih ada kunjungan gagal lain: klik lagi untuk batch berikutnya.';
         }
 
