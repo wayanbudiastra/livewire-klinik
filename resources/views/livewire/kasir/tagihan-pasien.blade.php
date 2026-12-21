@@ -173,6 +173,10 @@
                         class="flex items-center gap-1 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-200">
                         + Tambah Item Manual
                     </button>
+                </div>
+                @endif
+                {{-- Etiket di luar kondisi belum_bayar: tetap bisa dicetak setelah tagihan lunas. --}}
+                <div class="flex items-center gap-2">
                     @if (count($this->resepTerkonfirmasiList))
                     <a href="{{ route('kasir.billing.etiket', $this->invoice->id) }}" target="_blank"
                         class="flex items-center gap-1 rounded-lg bg-emerald-100 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-200">
@@ -188,7 +192,7 @@
                     </span>
                     @endif
                 </div>
-                @endif
+            </div>
             </div>
 
             @if ($showManualForm)
