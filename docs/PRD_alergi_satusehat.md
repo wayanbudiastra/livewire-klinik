@@ -24,7 +24,7 @@ Mengirim alergi pasien ke SATUSEHAT sebagai `AllergyIntolerance`, dengan alergi 
 | Tipe | Pencarian | Sistem kode yang kemungkinan dipakai (belum dipastikan) |
 |---|---|---|
 | Default (SNOMED CT) | Substansi atau produk | SNOMED CT. Produk KFA (prefiks 93) mungkin muncul di sini |
-| Zat Aktif Obat | Zat aktif obat | KFA zat aktif (prefiks 91), dugaan |
+| Zat Aktif Obat | Zat aktif obat | Contoh RS (Azithromycin, dipilih dari tab ini) mengirim kode produk KFA `93000359` (prefiks 93). Dugaan awal kode 91 belum terbukti |
 | Kelompok Alergi Obat | Kelompok obat, contoh: Amide type local anesthetics, Aminoglycosides, Glycopeptides, Macrolides, Polypeptides | Belum diketahui |
 
 **Kolom per baris alergi:** Nama, Notes, Reaction Manifestation, Severity, Clinical Status, Verification Status, dan Action (hapus baris). Satu kunjungan bisa punya lebih dari satu alergi.
@@ -135,7 +135,7 @@ Kolom `pasien.alergi` tetap dan tidak diubah. Tampilan lama tidak berubah.
 6. **Penonaktifan lewat paket berikutnya.** Usulan ini perlu dikonfirmasi, karena penonaktifan bisa terjadi jauh setelah kunjungan asal.
 7. **Wajib diisi. Diputuskan (21/12):** SOAP boleh disimpan tanpa alergi hanya jika pasien memang tidak punya alergi, dan keadaan itu harus tercatat secara eksplisit lewat pilihan "tidak ada alergi". Tidak boleh dibiarkan kosong. Usulan lokasi penanda: kolom `alergi_status` (`ada` atau `tidak_ada`) pada data SOAP. Lokasinya dicek ulang saat implementasi.
 8. **Edit setelah SOAP final. Diputuskan (21/12):** lewat revisi SOAP, oleh dokter, dengan alasan, dan dicatat di activity log sesuai CLAUDE.md §5.
-9. **Tipe untuk contoh Azithromycin.** Kode 93000359 di contoh RS dipilih dari tab Default atau Zat Aktif? Jawabannya menentukan sistem kode yang dipakai untuk setiap tipe.
+9. **Tipe untuk contoh Azithromycin. Dijawab (21/12):** tab Zat Aktif. Kode yang dikirim tetap produk KFA prefiks 93. Konsekuensinya, tipe Zat Aktif tidak menghasilkan kode 91 seperti dugaan awal. Pertanyaan lanjutan: apakah tab Zat Aktif di SIMRS selalu mengirim kode 93, atau ada kasus yang mengirim kode 91.
 10. **Kelompok Alergi Obat. Ditunda (21/12):** sumber data kelompok belum ada. Tipe ini tidak masuk fase pertama. Fase pertama hanya mencakup tipe Default dan Zat Aktif.
 
 ## 9. Urutan kerja
