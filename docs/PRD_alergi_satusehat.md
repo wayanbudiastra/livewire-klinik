@@ -102,7 +102,6 @@ Contoh di PRD sumber memakai `+07:00`. Klinik ini berada di WITA, jadi yang dipa
 | `kode_sistem` | enum (`snomed`, `kfa`) | |
 | `kode` | varchar(30) | Kode SNOMED atau KFA |
 | `kode_display` | varchar(255), nullable | |
-| `reaksi` | text, nullable | Gejala, teks bebas |
 | `tipe_input` | enum (`default`, `zat_aktif`, `kelompok`) | Tab yang dipilih saat input |
 | `catatan` | text, nullable | Kolom Notes |
 | `manifestasi_kode` | varchar(30), nullable | Kode SNOMED untuk Reaction Manifestation |
@@ -115,6 +114,10 @@ Contoh di PRD sumber memakai `+07:00`. Klinik ini berada di WITA, jadi yang dipa
 | `timestamps` | | |
 
 Kolom `pasien.alergi` tetap dan tidak diubah. Tampilan lama tidak berubah.
+
+Kolom baru di `soap_note`: `alergi_status` (`ada` atau `tidak_ada`), nullable. Ini penanda "tidak ada alergi" yang tercatat eksplisit (keputusan 21/12).
+
+Implementasi tahap 1 (21/12): `database/migrations/2026_12_24_000001_create_pasien_alergi_table.php`, `App\Models\PasienAlergi`, dan `App\Services\Pemeriksaan\AlergiService`. Belum ada halaman atau pengiriman.
 
 **Remote ID:** `satusehat_ids` dengan `entity_type = 'alergi'` dan `entity_id = pasien_alergi.id`.
 
