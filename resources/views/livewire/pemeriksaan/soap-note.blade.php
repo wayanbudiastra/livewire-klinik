@@ -210,14 +210,18 @@
                               class="form-input dark:bg-gray-800 dark:border-gray-600 dark:text-gray-200 {{ $this->isLocked() ? 'bg-gray-50 cursor-not-allowed' : '' }}">{{ $sPastSurgical }}</textarea>
                 </div>
             </div>
+            <livewire:pemeriksaan.dialog-alergi :kunjungan-id="$this->kunjunganId" :key="'dialog-alergi-'.$this->kunjunganId" />
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div class="form-group">
+                    <div class="flex items-center justify-between gap-2">
                     <label class="form-label dark:text-gray-300">
                         Allergies
                         @if(!empty($this->kunjungan?->pasien?->alergi))
                         <span class="text-red-500 text-xs ml-1">(Data dari rekam medis: {{ $this->kunjungan->pasien->alergi }})</span>
                         @endif
                     </label>
+                    <button type="button" wire:click="$dispatch('buka-dialog-alergi')" class="btn-secondary btn-sm whitespace-nowrap">Kelola alergi</button>
+                    </div>
                     <textarea wire:model="{{ $this->isLocked() ? '' : 'sAllergies' }}" rows="2"
                               @if($this->isLocked()) readonly @endif
                               placeholder="Alergi obat, makanan, lainnya..."
