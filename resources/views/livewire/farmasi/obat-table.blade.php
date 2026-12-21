@@ -135,6 +135,8 @@
                         @can('obat.edit')
                         <button wire:click="$dispatch('open-obat-edit', { id: {{ $o->id }} })"
                                 class="btn-warning btn-sm">Edit</button>
+                        <a href="{{ route('inventory.kfa.index', ['barang' => $o->id]) }}"
+                           class="btn-secondary btn-sm">KFA</a>
                         @endcan
                     </td>
                 </tr>
