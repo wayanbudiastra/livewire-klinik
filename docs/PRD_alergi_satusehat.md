@@ -17,6 +17,25 @@ Mengirim alergi pasien ke SATUSEHAT sebagai `AllergyIntolerance`, dengan alergi 
 - `identifier.value`: angka 10 digit (`2024011234`). Format ini tidak wajib diikuti. Lihat bagian 8.
 - `recordedDate`: contoh memakai `+00:00`. Kita tetap memakai WITA `+08:00`.
 
+## 1b. Contoh UI SIMRS yang dipakai di RS (diterima 21/12)
+
+**Tipe alergi** (pilihan tab sebelum mencari):
+
+| Tipe | Pencarian | Sistem kode yang kemungkinan dipakai (belum dipastikan) |
+|---|---|---|
+| Default (SNOMED CT) | Substansi atau produk | SNOMED CT. Produk KFA (prefiks 93) mungkin muncul di sini |
+| Zat Aktif Obat | Zat aktif obat | KFA zat aktif (prefiks 91), dugaan |
+| Kelompok Alergi Obat | Kelompok obat, contoh: Amide type local anesthetics, Aminoglycosides, Glycopeptides, Macrolides, Polypeptides | Belum diketahui |
+
+**Kolom per baris alergi:** Nama, Notes, Reaction Manifestation, Severity, Clinical Status, Verification Status, dan Action (hapus baris). Satu kunjungan bisa punya lebih dari satu alergi.
+
+**Aturan simpan:** alergi hanya tersimpan atau terupdate saat SOAP disimpan oleh dokter atau perawat. Menu ini ditandai wajib diisi oleh dokter dan perawat. Artinya alergi tercatat dalam kunjungan, yang menjawab pertanyaan terbuka nomor 1 di bagian 8.
+
+**Dampak ke rancangan:**
+- Setiap baris perlu `tipe_input`, `catatan`, `manifestasi` (kode SNOMED dan teks), `severity`, dan `verifikasi`. Lihat tambahan di bagian 4.
+- Kode di `code` bergantung pada tipe yang dipilih, jadi tipe perlu disimpan.
+- Edit alergi setelah SOAP final mengikuti aturan revisi SOAP (CLAUDE.md §5), bukan edit langsung. Lihat bagian 8.
+
 ## 2. Ruang lingkup
 
 **Masuk:**
@@ -63,6 +82,12 @@ Contoh di PRD sumber memakai `+07:00`. Klinik ini berada di WITA, jadi yang dipa
 | `kode` | varchar(30) | Kode SNOMED atau KFA |
 | `kode_display` | varchar(255), nullable | |
 | `reaksi` | text, nullable | Gejala, teks bebas |
+| `tipe_input` | enum (`default`, `zat_aktif`, `kelompok`) | Tab yang dipilih saat input |
+| `catatan` | text, nullable | Kolom Notes |
+| `manifestasi_kode` | varchar(30), nullable | Kode SNOMED untuk Reaction Manifestation |
+| `manifestasi_display` | varchar(255), nullable | |
+| `severity` | enum (`mild`, `moderate`, `severe`), nullable | |
+| `verifikasi` | enum (`confirmed`, `unconfirmed`, `refuted`, `entered-in-error`), default `confirmed` | Verification Status |
 | `status_klinis` | enum (`active`, `inactive`), default `active` | Tidak dihapus, hanya dinonaktifkan |
 | `tercatat_pada` | datetime | Waktu dicatat, zona WITA |
 | `dicatat_oleh` | FK ke `users` | |
@@ -108,6 +133,10 @@ Kolom `pasien.alergi` tetap dan tidak diubah. Tampilan lama tidak berubah.
 4. **Body Postman untuk alergi lingkungan (debu rumah)** belum diterima. Pemilik akan mengirim terpisah. Body obat (Azithromycin) sudah diterima dan dipakai sebagai contoh.
 5. **Keunikan `identifier.value`.** Apakah `ALG-{id}` cukup unik per organisasi. Verifikasi.
 6. **Penonaktifan lewat paket berikutnya.** Usulan ini perlu dikonfirmasi, karena penonaktifan bisa terjadi jauh setelah kunjungan asal.
+7. **Wajib diisi.** Apakah SOAP boleh disimpan tanpa alergi? Di SIMRS menu ini ditandai wajib. Perlu ada pilihan "tidak ada alergi" yang tercatat, atau tidak boleh disimpan sama sekali?
+8. **Edit setelah SOAP final.** Apakah edit alergi setelah SOAP final dilakukan lewat revisi SOAP (dokter, dengan alasan, dicatat di activity log), sesuai CLAUDE.md §5?
+9. **Tipe untuk contoh Azithromycin.** Kode 93000359 di contoh RS dipilih dari tab Default atau Zat Aktif? Jawabannya menentukan sistem kode yang dipakai untuk setiap tipe.
+10. **Sistem kode untuk Kelompok Alergi Obat.** Belum diketahui. Perlu contoh body dari Postman atau portal untuk tipe ini.
 
 ## 9. Urutan kerja
 
