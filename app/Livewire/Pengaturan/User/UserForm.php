@@ -3,7 +3,9 @@
 namespace App\Livewire\Pengaturan\User;
 
 use App\Models\Dokter;
+use App\Models\ConfigSatuSehat;
 use App\Models\Perawat;
+use App\Services\SatuSehat\SatuSehatIhsService;
 use App\Models\User;
 use App\Services\Akuntansi\SharingFeeService;
 use App\Services\DokterService;
@@ -114,6 +116,10 @@ class UserForm extends Component
 
     public function save(UserService $service, DokterService $dokterService): void
     {
+        // NIK di-trim dulu: spasi di awal/akhir membuat SATUSEHAT menjawab
+        // "tidak ditemukan" padahal NIK-nya benar (lihat fetchPasien).
+        $this->nikPerawat = trim($this->nikPerawat);
+
         $this->validate($this->getRules(), $this->getMessages());
 
         $data = [
@@ -123,6 +129,9 @@ class UserForm extends Component
             'telepon'   => $this->telepon  ?: null,
             'is_active' => $this->is_active,
         ];
+
+        $tipeNotif = 'success';
+        $pesanIhs  = null;
 
         try {
             if ($this->isEdit) {
@@ -134,12 +143,29 @@ class UserForm extends Component
                 $message = 'Pengguna baru berhasil ditambahkan.';
             }
 
-            // Sync NIK ke perawat jika role perawat
+            // Sync NIK ke perawat jika role perawat.
             if ($this->role === 'perawat') {
-                Perawat::updateOrCreate(
-                    ['user_id' => $user->id],
-                    ['nik'     => $this->nikPerawat ?: null]
-                );
+                $perawat = Perawat::firstOrNew(['user_id' => $user->id]);
+                $nikBaru = $this->nikPerawat ?: null;
+
+                // NIK berubah (termasuk dari kosong -> terisi): IHS yang tersimpan
+                // sebelumnya milik NIK lama, jadi dikosongkan dulu. Tanpa ini,
+                // ihs_id lama ikut terbawa dan pencarian ulang bisa terlewat.
+                if ($perawat->nik !== $nikBaru) {
+                    $perawat->ihs_id        = null;
+                    $perawat->ihs_status    = null;
+                    $perawat->ihs_error_msg = null;
+                    $perawat->ihs_synced_at = null;
+                }
+                $perawat->nik = $nikBaru;
+                $perawat->save();
+
+                // NIK terisi dan IHS belum ditemukan untuk NIK ini -> ambil IHS
+                // sekarang juga, supaya admin tidak perlu klik tombol di tabel.
+                // Gagal/tidak ditemukan TIDAK membatalkan penyimpanan NIK.
+                if ($nikBaru && $perawat->ihs_status !== 'ditemukan') {
+                    [$tipeNotif, $pesanIhs] = $this->ambilIhsSetelahSimpan($perawat);
+                }
             }
 
             // Sync row dokter jika role dokter -- sebelumnya TIDAK ADA
@@ -175,9 +201,13 @@ class UserForm extends Component
                 $service->syncExtraPermissions($user->id, $this->extraPermissions, auth()->user());
             }
 
+            if ($pesanIhs) {
+                $message .= ' '.$pesanIhs;
+            }
+
             $this->showModal = false;
             $this->dispatch('user-saved');
-            $this->dispatch('notify', type: 'success', message: $message);
+            $this->dispatch('notify', type: $tipeNotif, message: $message);
 
         } catch (\Illuminate\Validation\ValidationException $e) {
             foreach ($e->errors() as $field => $messages) {
@@ -187,6 +217,34 @@ class UserForm extends Component
         } catch (\Exception $e) {
             $this->dispatch('notify', type: 'error', message: 'Terjadi kesalahan: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Ambil IHS perawat dari SATUSEHAT setelah NIK disimpan.
+     * Mengembalikan [tipe notifikasi, pesan] -- tidak pernah melempar exception,
+     * supaya kegagalan IHS tidak membatalkan penyimpanan data pengguna.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function ambilIhsSetelahSimpan(Perawat $perawat): array
+    {
+        if (! ConfigSatuSehat::aktif()) {
+            return ['warning', 'NIK tersimpan. IHS belum diambil karena integrasi SatuSehat belum aktif.'];
+        }
+
+        try {
+            $hasil = app(SatuSehatIhsService::class)->fetchPerawat($perawat);
+        } catch (\RuntimeException $e) {
+            return ['warning', 'NIK tersimpan, tetapi IHS belum diambil: '.$e->getMessage()];
+        }
+
+        if ($hasil['status'] === 'ditemukan') {
+            return ['success', "IHS ditemukan: {$hasil['ihs_id']}."];
+        }
+
+        // 'tidak_ditemukan' bukan kegagalan sistem -- biasanya NIK belum
+        // terdaftar di SATUSEHAT. Bisa dicoba lagi lewat tombol di tabel.
+        return ['warning', 'NIK tersimpan. '.$hasil['pesan']];
     }
 
     public function getRolesListProperty()
