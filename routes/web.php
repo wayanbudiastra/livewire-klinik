@@ -562,6 +562,11 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/pengiriman-data', fn () => view('satusehat.pengiriman-data'))
             ->middleware('permission:satusehat.kirim')
             ->name('pengiriman');
+
+        // Pengiriman Paket: halaman terpisah dari Pengiriman Data (paket per pasien).
+        Route::get('/pengiriman-paket', fn () => view('satusehat.pengiriman-paket'))
+            ->middleware('permission:satusehat.kirim')
+            ->name('pengiriman-paket');
     });
 
     // ── Keuangan ────────────────────────────────────────────

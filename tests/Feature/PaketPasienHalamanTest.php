@@ -142,6 +142,25 @@ class PaketPasienHalamanTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_halaman_pengiriman_paket_terpisah_dan_bisa_dibuka(): void
+    {
+        $this->actingAs($this->admin());
+
+        $this->get(route('satusehat.pengiriman-paket'))
+            ->assertOk()
+            ->assertSee('Pengiriman Paket')
+            ->assertSee('Paket pengiriman per pasien');
+    }
+
+    public function test_pengiriman_data_tidak_lagi_memuat_bagian_paket(): void
+    {
+        $this->actingAs($this->admin());
+
+        $this->get(route('satusehat.pengiriman'))
+            ->assertOk()
+            ->assertDontSee('Paket pengiriman per pasien');
+    }
+
     public function test_paket_environment_lain_tidak_bisa_dikirim_dari_halaman(): void
     {
         Queue::fake();

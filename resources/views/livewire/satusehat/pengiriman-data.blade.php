@@ -309,8 +309,5 @@
     </div>
     @endif
 
-    {{-- Paket per pasien (tahap 5). Komponen dipanggil dengan nama kelas lengkap, lihat catatan di atas. --}}
-    @can('satusehat.kirim')
-        @livewire(\App\Livewire\SatuSehat\PaketPasien::class)
-    @endcan
+{{-- Paket pengiriman per pasien dipindah ke halaman terpisah: Pengiriman Paket. --}}
 </div>
