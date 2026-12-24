@@ -218,4 +218,46 @@ class TambahKomponenPanelTest extends TestCase
                 ->assertSee('Tambah Komponen Tagihan');
         }
     }
+
+    /**
+     * Setelah ada data dari Pemeriksaan, komponen BENAR-BENAR bisa ditambahkan
+     * (bukan hanya panelnya yang terbuka).
+     */
+    public function test_komponen_benar_benar_masuk_tagihan_setelah_input_dari_pemeriksaan(): void
+    {
+        $tindakanPemeriksaan = MasterTindakan::create([
+            'kode' => 'TPX'.substr(uniqid(), -6), 'nama' => 'Tindakan Pemeriksaan X',
+            'tarif' => 50000, 'kategori' => 'umum', 'is_active' => true,
+        ]);
+        Tindakan::create([
+            'kunjungan_id' => $this->kunjungan->id, 'master_tindakan_id' => $tindakanPemeriksaan->id,
+            'jumlah' => 1, 'waktu_tindakan' => now(),
+        ]);
+
+        $alkesPemeriksaan = Barang::create([
+            'kode' => 'ALX'.substr(uniqid(), -6), 'nama' => 'Alkes Pemeriksaan X', 'jenis' => 'alkes',
+            'satuan' => 'pcs', 'stok' => 10, 'harga_pokok' => 1000, 'harga_jual' => 5000, 'is_active' => true,
+        ]);
+        PemakaianAlkes::create([
+            'kunjungan_id' => $this->kunjungan->id, 'barang_id' => $alkesPemeriksaan->id,
+            'jumlah' => 2, 'sumber' => 'dokter',
+        ]);
+
+        $invoice = \App\Models\Invoice::where('kunjungan_id', $this->kunjungan->id)->firstOrFail();
+
+        Livewire::test(TagihanPasien::class)
+            ->call('selectKunjungan', $this->kunjungan->id)
+            ->set('showKomponenForm', true)
+            ->call('switchKomponenTab', 'prosedur')
+            ->call('addKomponenItem', 999, 'Komponen Tambahan Uji', 30000, 'tindakan', 1)
+            ->call('switchKomponenTab', 'peralatan')
+            ->call('addKomponenItem', 998, 'Peralatan Tambahan Uji', 20000, 'penggunaan', 1);
+
+        $this->assertDatabaseHas('invoice_item', [
+            'billing_id' => $invoice->id, 'nama_item' => 'Komponen Tambahan Uji', 'jenis' => 'tindakan',
+        ]);
+        $this->assertDatabaseHas('invoice_item', [
+            'billing_id' => $invoice->id, 'nama_item' => 'Peralatan Tambahan Uji', 'jenis' => 'alkes',
+        ]);
+    }
 }
