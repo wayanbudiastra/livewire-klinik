@@ -234,330 +234,6 @@
                 </div>
             </div>
             @endif
-
-            <table class="w-full text-sm">
-                <thead class="bg-gray-50 text-xs font-semibold uppercase text-gray-500">
-                    <tr>
-                        <th class="px-4 py-2 text-left">Item</th>
-                        <th class="px-3 py-2 text-center">Jenis</th>
-                        <th class="px-3 py-2 text-right">Qty</th>
-                        <th class="px-3 py-2 text-right">Harga Satuan</th>
-                        <th class="px-3 py-2 text-right">Diskon</th>
-                        <th class="px-3 py-2 text-right">Subtotal</th>
-                        @if ($this->invoice->status === 'belum_bayar')
-                        <th class="px-3 py-2"></th>
-                        @endif
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100">
-                    @php $labelAlkes = \App\Models\InvoiceItem::petaLabelAlkes($this->invoice->items); @endphp
-                    @forelse ($this->invoice->items as $item)
-                    <tr class="hover:bg-gray-50">
-                        <td class="px-4 py-2.5 text-gray-800">{{ $item->nama_item }}</td>
-                        <td class="px-3 py-2.5 text-center">
-                            @php
-                                $labelJenis = $item->jenis === 'alkes'
-                                    ? ($labelAlkes[$item->ref_id] ?? 'Alkes')
-                                    : ucfirst($item->jenis);
-                                $jenisClass = match(true) {
-                                    $labelJenis === 'Obat' => 'bg-green-100 text-green-700',
-                                    $labelJenis === 'BHP'  => 'bg-emerald-100 text-emerald-700',
-                                    $item->jenis === 'tindakan' => 'bg-purple-100 text-purple-700',
-                                    $item->jenis === 'alkes'    => 'bg-yellow-100 text-yellow-700',
-                                    $item->jenis === 'penunjang'=> 'bg-cyan-100 text-cyan-700',
-                                    $item->jenis === 'obat'     => 'bg-green-100 text-green-700',
-                                    $item->jenis === 'racikan'  => 'bg-teal-100 text-teal-700',
-                                    default    => 'bg-gray-100 text-gray-700',
-                                };
-                            @endphp
-                            <span class="rounded-full px-2 py-0.5 text-xs font-medium {{ $jenisClass }}">
-                                {{ $labelJenis }}
-                            </span>
-                        </td>
-                        <td class="px-3 py-2.5 text-right">
-                            {{-- Qty obat/racikan dikunci: terikat resep & stok, koreksi lewat Retur Resep --}}
-                            @if ($this->invoice->status === 'belum_bayar' && ! in_array($item->jenis, ['obat', 'racikan'], true))
-                                <div class="flex items-center justify-end gap-1">
-                                    <input wire:model="editQty.{{ $item->id }}"
-                                        wire:change="updateQtyItem({{ $item->id }})"
-                                        type="number" min="1" step="1"
-                                        class="w-24 rounded border-gray-300 text-right text-xs shadow-sm">
-                                    <span class="text-gray-600 text-xs min-w-fit">{{ $item->satuan }}</span>
-                                </div>
-                            @else
-                                <span class="text-gray-600">{{ $item->qty }} {{ $item->satuan }}</span>
-                            @endif
-                        </td>
-                        <td class="px-3 py-2.5 text-right text-gray-600">Rp {{ number_format($item->harga_satuan, 0, ',', '.') }}</td>
-                        <td class="px-3 py-2.5 text-right">
-                            @if ($this->invoice->status === 'belum_bayar')
-                                {{-- Diskon per-item sebelumnya sengaja dikecualikan utk jenis
-                                     'obat' (lihat prd/modul_kasir.md) -- atas permintaan user,
-                                     sekarang dibuka jg utk obat, sama spt tindakan/penunjang/dll. --}}
-                                <div class="flex items-center justify-end gap-1">
-                                    <input wire:model="editDiskon.{{ $item->id }}"
-                                        wire:change="updateDiskonItem({{ $item->id }})"
-                                        type="number" min="0"
-                                        step="{{ ($editDiskonTipe[$item->id] ?? 'nominal') === 'persen' ? 1 : 1000 }}"
-                                        @if (($editDiskonTipe[$item->id] ?? 'nominal') === 'persen') max="100" @endif
-                                        class="w-20 rounded border-gray-300 text-right text-xs shadow-sm">
-                                    <select wire:model="editDiskonTipe.{{ $item->id }}"
-                                        wire:change="updateDiskonItem({{ $item->id }})"
-                                        class="rounded border-gray-300 text-xs shadow-sm">
-                                        <option value="nominal">Rp</option>
-                                        <option value="persen">%</option>
-                                    </select>
-                                </div>
-                            @else
-                                <span class="text-gray-600">
-                                    {{ $item->diskon_item > 0 ? 'Rp ' . number_format($item->diskon_item, 0, ',', '.') : '-' }}
-                                    @if ($item->diskon_item > 0 && $item->diskon_tipe === 'persen')
-                                        <span class="text-gray-400">({{ rtrim(rtrim(number_format($item->diskon_nilai, 2, ',', '.'), '0'), ',') }}%)</span>
-                                    @endif
-                                </span>
-                            @endif
-                        </td>
-                        <td class="px-3 py-2.5 text-right font-semibold text-gray-800">
-                            Rp {{ number_format($item->subtotal, 0, ',', '.') }}
-                        </td>
-                        @if ($this->invoice->status === 'belum_bayar')
-                        <td class="px-3 py-2.5">
-                            @if ($item->jenis !== 'obat' && $item->jenis !== 'racikan')
-                            <button wire:click="removeItem({{ $item->id }})"
-                                wire:confirm="Hapus item ini dari tagihan?"
-                                class="rounded p-1 text-red-400 hover:bg-red-50 hover:text-red-600">
-                                <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                                </svg>
-                            </button>
-                            @endif
-                        </td>
-                        @endif
-                    </tr>
-                    @empty
-                    <tr>
-                        <td colspan="7" class="px-4 py-8 text-center text-sm text-gray-400">
-                            Belum ada item tagihan. Klik "Refresh Tagihan" untuk menarik data dari modul klinis.
-                        </td>
-                    </tr>
-                    @endforelse
-                </tbody>
-            </table>
-
-            {{-- Totals --}}
-            <div class="border-t border-gray-200 bg-gray-50 px-4 py-3">
-                <div class="flex items-center justify-end gap-6">
-                    {{-- Global discount --}}
-                    @if ($this->invoice->status === 'belum_bayar')
-                    <div class="flex items-center gap-2 text-sm">
-                        <label class="text-gray-600">Diskon Global ({{ $diskonGlobalTipe === 'persen' ? '%' : 'Rp' }}):</label>
-                        <input wire:model="diskonGlobalNominal"
-                            wire:change="applyDiskonGlobal"
-                            type="number" min="0"
-                            step="{{ $diskonGlobalTipe === 'persen' ? 1 : 1000 }}"
-                            @if ($diskonGlobalTipe === 'persen') max="100" @endif
-                            class="w-28 rounded-lg border-gray-300 text-right text-sm shadow-sm">
-                        <select wire:model="diskonGlobalTipe"
-                            wire:change="applyDiskonGlobal"
-                            class="rounded-lg border-gray-300 text-sm shadow-sm">
-                            <option value="nominal">Rp</option>
-                            <option value="persen">%</option>
-                        </select>
-                        @if ($diskonGlobalTipe === 'persen' && $this->invoice->diskon_global > 0)
-                            <span class="text-xs text-gray-500">= Rp {{ number_format($this->invoice->diskon_global, 0, ',', '.') }}</span>
-                        @endif
-                    </div>
-                    @else
-                    <div class="text-sm text-gray-600">
-                        Diskon Global: <strong>Rp {{ number_format($this->invoice->diskon_global, 0, ',', '.') }}</strong>
-                        @if ($this->invoice->diskon_global > 0 && $this->invoice->diskon_global_tipe === 'persen')
-                            <span class="text-gray-400">({{ rtrim(rtrim(number_format($this->invoice->diskon_global_nilai, 2, ',', '.'), '0'), ',') }}%)</span>
-                        @endif
-                    </div>
-                    @endif
-
-                    <div class="text-right">
-                        <p class="text-xs text-gray-500">Total Tagihan</p>
-                        <p class="text-2xl font-bold text-gray-900">
-                            Rp {{ number_format($this->invoice->total_tagihan, 0, ',', '.') }}
-                        </p>
-                        @if ($this->invoice->status !== 'belum_bayar')
-                        <p class="text-xs text-gray-500">
-                            Dibayar: Rp {{ number_format($this->invoice->total_bayar, 0, ',', '.') }}
-                            &bull; Sisa: Rp {{ number_format($this->invoice->sisa, 0, ',', '.') }}
-                        </p>
-                        @endif
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        {{-- Payment section --}}
-        @if ($this->invoice->status === 'belum_bayar')
-        <div class="rounded-xl border border-gray-200 bg-white">
-            <div class="flex items-center justify-between border-b border-gray-200 px-5 py-3">
-                <p class="text-sm font-semibold text-gray-700">Proses Pembayaran</p>
-                <a href="{{ route('kasir.billing.split-payment', $this->invoice) }}"
-                   class="flex items-center gap-1.5 rounded-lg border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-medium text-purple-700 hover:bg-purple-100">
-                    <svg class="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                              d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/>
-                    </svg>
-                    Split / Deposit
-                </a>
-            </div>
-            <div class="px-5 py-4">
-
-                {{-- Metode tabs --}}
-                <div class="mb-4 flex gap-2">
-                    @foreach (['tunai' => 'Tunai', 'non_tunai' => 'Non-Tunai', 'asuransi' => 'Asuransi / BPJS'] as $val => $label)
-                    <button wire:click="$set('metodePembayaran', '{{ $val }}')"
-                        class="rounded-lg px-4 py-2 text-sm font-medium
-                            {{ $metodePembayaran === $val
-                                ? 'bg-blue-600 text-white'
-                                : 'border border-gray-300 bg-white text-gray-600 hover:bg-gray-50' }}">
-                        {{ $label }}
-                    </button>
-                    @endforeach
-                </div>
-
-                {{-- Tunai --}}
-                @if ($metodePembayaran === 'tunai')
-                <div class="grid grid-cols-2 gap-4">
-                    <div>
-                        <label class="block text-xs font-medium text-gray-700">Jumlah Diterima (Rp) *</label>
-                        <input wire:model.live="jumlahTunai" type="number" min="0" step="1000"
-                            class="mt-1 w-full rounded-xl border-gray-300 text-lg font-bold shadow-sm focus:border-blue-500 focus:ring-blue-500"
-                            placeholder="{{ $this->invoice->sisa }}">
-                        @error('jumlahTunai') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                    </div>
-                    <div class="flex flex-col justify-end">
-                        <p class="text-xs text-gray-500">Kembalian</p>
-                        <p class="text-2xl font-bold {{ $this->kembalian >= 0 ? 'text-green-600' : 'text-red-500' }}">
-                            Rp {{ number_format($this->kembalian, 0, ',', '.') }}
-                        </p>
-                    </div>
-                </div>
-                @endif
-
-                {{-- Non-Tunai --}}
-                @if ($metodePembayaran === 'non_tunai')
-                <div class="grid grid-cols-3 gap-4">
-                    <div>
-                        <label class="block text-xs font-medium text-gray-700">Nama Bank</label>
-                        <input wire:model="bankNama" type="text"
-                            class="mt-1 w-full rounded-xl border-gray-300 text-sm shadow-sm"
-                            placeholder="BCA, Mandiri, BNI... (opsional)">
-                        @error('bankNama') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                    </div>
-                    <div>
-                        <label class="block text-xs font-medium text-gray-700">No. Kartu / Referensi</label>
-                        <input wire:model="nomorReferensi" type="text"
-                            class="mt-1 w-full rounded-xl border-gray-300 text-sm shadow-sm"
-                            placeholder="xxxx-xxxx-xxxx (opsional)">
-                        @error('nomorReferensi') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                    </div>
-                    <div>
-                        <label class="block text-xs font-medium text-gray-700">Tipe Kartu</label>
-                        <select wire:model="tipeKartu"
-                            class="mt-1 w-full rounded-xl border-gray-300 text-sm shadow-sm">
-                            <option value="debit">Debit</option>
-                            <option value="kredit">Kredit</option>
-                            <option value="qris">QRIS</option>
-                            <option value="transfer">Transfer</option>
-                        </select>
-                    </div>
-                </div>
-                @endif
-
-                {{-- Asuransi --}}
-                @if ($metodePembayaran === 'asuransi')
-                <div class="space-y-3">
-                    <div class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-700">
-                        Tagihan akan dicatat sebagai <strong>piutang asuransi</strong> dan tidak menghasilkan kas masuk hari ini.
-                    </div>
-                    <div>
-                        <label class="block text-xs font-medium text-gray-700">Nama Asuransi / Penjamin *</label>
-                        <input wire:model="namaAsuransi" type="text"
-                            class="mt-1 w-64 rounded-xl border-gray-300 text-sm shadow-sm"
-                            placeholder="BPJS, Prudential...">
-                        @error('namaAsuransi') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                    </div>
-                </div>
-                @endif
-
-                <div class="mt-4">
-                    <label class="block text-xs font-medium text-gray-700">Catatan (opsional)</label>
-                    <input wire:model="catatanBayar" type="text"
-                        class="mt-1 w-full rounded-xl border-gray-300 text-sm shadow-sm"
-                        placeholder="Catatan pembayaran">
-                </div>
-
-                @if (! $ttvFinal)
-                <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 mb-4">
-                    <strong>⚠ Tanda vital belum difinalisasi.</strong>
-                    Tombol "Bayar" akan diaktifkan setelah perawat memfinalisasi tanda vital (TTV).
-                </div>
-                @endif
-
-                <div class="mt-5 flex items-center gap-3">
-                    <button wire:click="prosesPembayaran"
-                        wire:confirm="Konfirmasi proses pembayaran untuk pasien {{ $kunjungan->pasien->nama }}?"
-                        @disabled($this->hasPendingResep || ! $ttvFinal)
-                        class="flex items-center gap-2 rounded-xl bg-green-600 px-6 py-2.5 text-sm font-bold text-white shadow hover:bg-green-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50">
-                        <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M5 13l4 4L19 7"/>
-                        </svg>
-                        Bayar — Rp {{ number_format($this->invoice->sisa, 0, ',', '.') }}
-                    </button>
-                </div>
-            </div>
-        </div>
-        @elseif ($this->invoice->status === 'dibatalkan')
-        <div class="rounded-xl border border-red-200 bg-red-50 px-5 py-4">
-            <p class="text-sm font-semibold text-red-700">Invoice ini telah dibatalkan.</p>
-            <p class="mt-1 text-xs text-red-600">Klik tombol di bawah untuk menerbitkan invoice baru dengan nomor baru.</p>
-            <button wire:click="fetchTagihan"
-                class="mt-3 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700">
-                Buat Invoice Baru
-            </button>
-        </div>
-        @elseif ($this->invoice->status === 'lunas')
-        <div class="rounded-xl border border-green-200 bg-green-50 px-5 py-5">
-            <div class="flex items-center justify-between">
-                <div>
-                    <p class="font-bold text-green-800">&#10003; Tagihan Lunas</p>
-                    <p class="mt-1 text-sm text-green-700">
-                        {{ $this->invoice->nomor_invoice }} &bull;
-                        Total: <strong>Rp {{ number_format($this->invoice->total_tagihan, 0, ',', '.') }}</strong>
-                    </p>
-                </div>
-                <div class="flex gap-2">
-                    <a href="{{ route('invoice.print', $this->invoice->id) }}" target="_blank"
-                        class="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
-                        <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
-                        </svg>
-                        Cetak Invoice
-                    </a>
-                    <button wire:click="resetPilihan"
-                        class="rounded-lg border border-green-300 bg-white px-4 py-2 text-sm font-semibold text-green-700 hover:bg-green-50">
-                        Pasien Berikutnya
-                    </button>
-                </div>
-            </div>
-        </div>
-        @endif
-
-        @endif {{-- end if invoice --}}
-    </div>
-    @endif {{-- end if kunjunganId --}}
-
-    @endif {{-- end if activeSesi --}}
-
     {{-- ══ PANEL TAMBAH KOMPONEN ══ --}}
     @if($showKomponenForm)
     <div class="fixed inset-0 z-50 flex">
@@ -889,5 +565,329 @@
         </div>
     </div>
     @endif
+
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50 text-xs font-semibold uppercase text-gray-500">
+                    <tr>
+                        <th class="px-4 py-2 text-left">Item</th>
+                        <th class="px-3 py-2 text-center">Jenis</th>
+                        <th class="px-3 py-2 text-right">Qty</th>
+                        <th class="px-3 py-2 text-right">Harga Satuan</th>
+                        <th class="px-3 py-2 text-right">Diskon</th>
+                        <th class="px-3 py-2 text-right">Subtotal</th>
+                        @if ($this->invoice->status === 'belum_bayar')
+                        <th class="px-3 py-2"></th>
+                        @endif
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    @php $labelAlkes = \App\Models\InvoiceItem::petaLabelAlkes($this->invoice->items); @endphp
+                    @forelse ($this->invoice->items as $item)
+                    <tr class="hover:bg-gray-50">
+                        <td class="px-4 py-2.5 text-gray-800">{{ $item->nama_item }}</td>
+                        <td class="px-3 py-2.5 text-center">
+                            @php
+                                $labelJenis = $item->jenis === 'alkes'
+                                    ? ($labelAlkes[$item->ref_id] ?? 'Alkes')
+                                    : ucfirst($item->jenis);
+                                $jenisClass = match(true) {
+                                    $labelJenis === 'Obat' => 'bg-green-100 text-green-700',
+                                    $labelJenis === 'BHP'  => 'bg-emerald-100 text-emerald-700',
+                                    $item->jenis === 'tindakan' => 'bg-purple-100 text-purple-700',
+                                    $item->jenis === 'alkes'    => 'bg-yellow-100 text-yellow-700',
+                                    $item->jenis === 'penunjang'=> 'bg-cyan-100 text-cyan-700',
+                                    $item->jenis === 'obat'     => 'bg-green-100 text-green-700',
+                                    $item->jenis === 'racikan'  => 'bg-teal-100 text-teal-700',
+                                    default    => 'bg-gray-100 text-gray-700',
+                                };
+                            @endphp
+                            <span class="rounded-full px-2 py-0.5 text-xs font-medium {{ $jenisClass }}">
+                                {{ $labelJenis }}
+                            </span>
+                        </td>
+                        <td class="px-3 py-2.5 text-right">
+                            {{-- Qty obat/racikan dikunci: terikat resep & stok, koreksi lewat Retur Resep --}}
+                            @if ($this->invoice->status === 'belum_bayar' && ! in_array($item->jenis, ['obat', 'racikan'], true))
+                                <div class="flex items-center justify-end gap-1">
+                                    <input wire:model="editQty.{{ $item->id }}"
+                                        wire:change="updateQtyItem({{ $item->id }})"
+                                        type="number" min="1" step="1"
+                                        class="w-24 rounded border-gray-300 text-right text-xs shadow-sm">
+                                    <span class="text-gray-600 text-xs min-w-fit">{{ $item->satuan }}</span>
+                                </div>
+                            @else
+                                <span class="text-gray-600">{{ $item->qty }} {{ $item->satuan }}</span>
+                            @endif
+                        </td>
+                        <td class="px-3 py-2.5 text-right text-gray-600">Rp {{ number_format($item->harga_satuan, 0, ',', '.') }}</td>
+                        <td class="px-3 py-2.5 text-right">
+                            @if ($this->invoice->status === 'belum_bayar')
+                                {{-- Diskon per-item sebelumnya sengaja dikecualikan utk jenis
+                                     'obat' (lihat prd/modul_kasir.md) -- atas permintaan user,
+                                     sekarang dibuka jg utk obat, sama spt tindakan/penunjang/dll. --}}
+                                <div class="flex items-center justify-end gap-1">
+                                    <input wire:model="editDiskon.{{ $item->id }}"
+                                        wire:change="updateDiskonItem({{ $item->id }})"
+                                        type="number" min="0"
+                                        step="{{ ($editDiskonTipe[$item->id] ?? 'nominal') === 'persen' ? 1 : 1000 }}"
+                                        @if (($editDiskonTipe[$item->id] ?? 'nominal') === 'persen') max="100" @endif
+                                        class="w-20 rounded border-gray-300 text-right text-xs shadow-sm">
+                                    <select wire:model="editDiskonTipe.{{ $item->id }}"
+                                        wire:change="updateDiskonItem({{ $item->id }})"
+                                        class="rounded border-gray-300 text-xs shadow-sm">
+                                        <option value="nominal">Rp</option>
+                                        <option value="persen">%</option>
+                                    </select>
+                                </div>
+                            @else
+                                <span class="text-gray-600">
+                                    {{ $item->diskon_item > 0 ? 'Rp ' . number_format($item->diskon_item, 0, ',', '.') : '-' }}
+                                    @if ($item->diskon_item > 0 && $item->diskon_tipe === 'persen')
+                                        <span class="text-gray-400">({{ rtrim(rtrim(number_format($item->diskon_nilai, 2, ',', '.'), '0'), ',') }}%)</span>
+                                    @endif
+                                </span>
+                            @endif
+                        </td>
+                        <td class="px-3 py-2.5 text-right font-semibold text-gray-800">
+                            Rp {{ number_format($item->subtotal, 0, ',', '.') }}
+                        </td>
+                        @if ($this->invoice->status === 'belum_bayar')
+                        <td class="px-3 py-2.5">
+                            @if ($item->jenis !== 'obat' && $item->jenis !== 'racikan')
+                            <button wire:click="removeItem({{ $item->id }})"
+                                wire:confirm="Hapus item ini dari tagihan?"
+                                class="rounded p-1 text-red-400 hover:bg-red-50 hover:text-red-600">
+                                <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                </svg>
+                            </button>
+                            @endif
+                        </td>
+                        @endif
+                    </tr>
+                    @empty
+                    <tr>
+                        <td colspan="7" class="px-4 py-8 text-center text-sm text-gray-400">
+                            Belum ada item tagihan. Klik "Refresh Tagihan" untuk menarik data dari modul klinis.
+                        </td>
+                    </tr>
+                    @endforelse
+                </tbody>
+            </table>
+
+            {{-- Totals --}}
+            <div class="border-t border-gray-200 bg-gray-50 px-4 py-3">
+                <div class="flex items-center justify-end gap-6">
+                    {{-- Global discount --}}
+                    @if ($this->invoice->status === 'belum_bayar')
+                    <div class="flex items-center gap-2 text-sm">
+                        <label class="text-gray-600">Diskon Global ({{ $diskonGlobalTipe === 'persen' ? '%' : 'Rp' }}):</label>
+                        <input wire:model="diskonGlobalNominal"
+                            wire:change="applyDiskonGlobal"
+                            type="number" min="0"
+                            step="{{ $diskonGlobalTipe === 'persen' ? 1 : 1000 }}"
+                            @if ($diskonGlobalTipe === 'persen') max="100" @endif
+                            class="w-28 rounded-lg border-gray-300 text-right text-sm shadow-sm">
+                        <select wire:model="diskonGlobalTipe"
+                            wire:change="applyDiskonGlobal"
+                            class="rounded-lg border-gray-300 text-sm shadow-sm">
+                            <option value="nominal">Rp</option>
+                            <option value="persen">%</option>
+                        </select>
+                        @if ($diskonGlobalTipe === 'persen' && $this->invoice->diskon_global > 0)
+                            <span class="text-xs text-gray-500">= Rp {{ number_format($this->invoice->diskon_global, 0, ',', '.') }}</span>
+                        @endif
+                    </div>
+                    @else
+                    <div class="text-sm text-gray-600">
+                        Diskon Global: <strong>Rp {{ number_format($this->invoice->diskon_global, 0, ',', '.') }}</strong>
+                        @if ($this->invoice->diskon_global > 0 && $this->invoice->diskon_global_tipe === 'persen')
+                            <span class="text-gray-400">({{ rtrim(rtrim(number_format($this->invoice->diskon_global_nilai, 2, ',', '.'), '0'), ',') }}%)</span>
+                        @endif
+                    </div>
+                    @endif
+
+                    <div class="text-right">
+                        <p class="text-xs text-gray-500">Total Tagihan</p>
+                        <p class="text-2xl font-bold text-gray-900">
+                            Rp {{ number_format($this->invoice->total_tagihan, 0, ',', '.') }}
+                        </p>
+                        @if ($this->invoice->status !== 'belum_bayar')
+                        <p class="text-xs text-gray-500">
+                            Dibayar: Rp {{ number_format($this->invoice->total_bayar, 0, ',', '.') }}
+                            &bull; Sisa: Rp {{ number_format($this->invoice->sisa, 0, ',', '.') }}
+                        </p>
+                        @endif
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {{-- Payment section --}}
+        @if ($this->invoice->status === 'belum_bayar')
+        <div class="rounded-xl border border-gray-200 bg-white">
+            <div class="flex items-center justify-between border-b border-gray-200 px-5 py-3">
+                <p class="text-sm font-semibold text-gray-700">Proses Pembayaran</p>
+                <a href="{{ route('kasir.billing.split-payment', $this->invoice) }}"
+                   class="flex items-center gap-1.5 rounded-lg border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-medium text-purple-700 hover:bg-purple-100">
+                    <svg class="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/>
+                    </svg>
+                    Split / Deposit
+                </a>
+            </div>
+            <div class="px-5 py-4">
+
+                {{-- Metode tabs --}}
+                <div class="mb-4 flex gap-2">
+                    @foreach (['tunai' => 'Tunai', 'non_tunai' => 'Non-Tunai', 'asuransi' => 'Asuransi / BPJS'] as $val => $label)
+                    <button wire:click="$set('metodePembayaran', '{{ $val }}')"
+                        class="rounded-lg px-4 py-2 text-sm font-medium
+                            {{ $metodePembayaran === $val
+                                ? 'bg-blue-600 text-white'
+                                : 'border border-gray-300 bg-white text-gray-600 hover:bg-gray-50' }}">
+                        {{ $label }}
+                    </button>
+                    @endforeach
+                </div>
+
+                {{-- Tunai --}}
+                @if ($metodePembayaran === 'tunai')
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700">Jumlah Diterima (Rp) *</label>
+                        <input wire:model.live="jumlahTunai" type="number" min="0" step="1000"
+                            class="mt-1 w-full rounded-xl border-gray-300 text-lg font-bold shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                            placeholder="{{ $this->invoice->sisa }}">
+                        @error('jumlahTunai') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+                    <div class="flex flex-col justify-end">
+                        <p class="text-xs text-gray-500">Kembalian</p>
+                        <p class="text-2xl font-bold {{ $this->kembalian >= 0 ? 'text-green-600' : 'text-red-500' }}">
+                            Rp {{ number_format($this->kembalian, 0, ',', '.') }}
+                        </p>
+                    </div>
+                </div>
+                @endif
+
+                {{-- Non-Tunai --}}
+                @if ($metodePembayaran === 'non_tunai')
+                <div class="grid grid-cols-3 gap-4">
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700">Nama Bank</label>
+                        <input wire:model="bankNama" type="text"
+                            class="mt-1 w-full rounded-xl border-gray-300 text-sm shadow-sm"
+                            placeholder="BCA, Mandiri, BNI... (opsional)">
+                        @error('bankNama') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700">No. Kartu / Referensi</label>
+                        <input wire:model="nomorReferensi" type="text"
+                            class="mt-1 w-full rounded-xl border-gray-300 text-sm shadow-sm"
+                            placeholder="xxxx-xxxx-xxxx (opsional)">
+                        @error('nomorReferensi') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700">Tipe Kartu</label>
+                        <select wire:model="tipeKartu"
+                            class="mt-1 w-full rounded-xl border-gray-300 text-sm shadow-sm">
+                            <option value="debit">Debit</option>
+                            <option value="kredit">Kredit</option>
+                            <option value="qris">QRIS</option>
+                            <option value="transfer">Transfer</option>
+                        </select>
+                    </div>
+                </div>
+                @endif
+
+                {{-- Asuransi --}}
+                @if ($metodePembayaran === 'asuransi')
+                <div class="space-y-3">
+                    <div class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-700">
+                        Tagihan akan dicatat sebagai <strong>piutang asuransi</strong> dan tidak menghasilkan kas masuk hari ini.
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700">Nama Asuransi / Penjamin *</label>
+                        <input wire:model="namaAsuransi" type="text"
+                            class="mt-1 w-64 rounded-xl border-gray-300 text-sm shadow-sm"
+                            placeholder="BPJS, Prudential...">
+                        @error('namaAsuransi') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+                </div>
+                @endif
+
+                <div class="mt-4">
+                    <label class="block text-xs font-medium text-gray-700">Catatan (opsional)</label>
+                    <input wire:model="catatanBayar" type="text"
+                        class="mt-1 w-full rounded-xl border-gray-300 text-sm shadow-sm"
+                        placeholder="Catatan pembayaran">
+                </div>
+
+                @if (! $ttvFinal)
+                <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 mb-4">
+                    <strong>⚠ Tanda vital belum difinalisasi.</strong>
+                    Tombol "Bayar" akan diaktifkan setelah perawat memfinalisasi tanda vital (TTV).
+                </div>
+                @endif
+
+                <div class="mt-5 flex items-center gap-3">
+                    <button wire:click="prosesPembayaran"
+                        wire:confirm="Konfirmasi proses pembayaran untuk pasien {{ $kunjungan->pasien->nama }}?"
+                        @disabled($this->hasPendingResep || ! $ttvFinal)
+                        class="flex items-center gap-2 rounded-xl bg-green-600 px-6 py-2.5 text-sm font-bold text-white shadow hover:bg-green-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50">
+                        <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M5 13l4 4L19 7"/>
+                        </svg>
+                        Bayar — Rp {{ number_format($this->invoice->sisa, 0, ',', '.') }}
+                    </button>
+                </div>
+            </div>
+        </div>
+        @elseif ($this->invoice->status === 'dibatalkan')
+        <div class="rounded-xl border border-red-200 bg-red-50 px-5 py-4">
+            <p class="text-sm font-semibold text-red-700">Invoice ini telah dibatalkan.</p>
+            <p class="mt-1 text-xs text-red-600">Klik tombol di bawah untuk menerbitkan invoice baru dengan nomor baru.</p>
+            <button wire:click="fetchTagihan"
+                class="mt-3 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700">
+                Buat Invoice Baru
+            </button>
+        </div>
+        @elseif ($this->invoice->status === 'lunas')
+        <div class="rounded-xl border border-green-200 bg-green-50 px-5 py-5">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="font-bold text-green-800">&#10003; Tagihan Lunas</p>
+                    <p class="mt-1 text-sm text-green-700">
+                        {{ $this->invoice->nomor_invoice }} &bull;
+                        Total: <strong>Rp {{ number_format($this->invoice->total_tagihan, 0, ',', '.') }}</strong>
+                    </p>
+                </div>
+                <div class="flex gap-2">
+                    <a href="{{ route('invoice.print', $this->invoice->id) }}" target="_blank"
+                        class="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+                        <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                        </svg>
+                        Cetak Invoice
+                    </a>
+                    <button wire:click="resetPilihan"
+                        class="rounded-lg border border-green-300 bg-white px-4 py-2 text-sm font-semibold text-green-700 hover:bg-green-50">
+                        Pasien Berikutnya
+                    </button>
+                </div>
+            </div>
+        </div>
+        @endif
+
+        @endif {{-- end if invoice --}}
+    </div>
+    @endif {{-- end if kunjunganId --}}
+
+    @endif {{-- end if activeSesi --}}
+
 
 </div>
