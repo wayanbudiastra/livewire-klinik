@@ -45,7 +45,7 @@
         }
         .jumlah { font-size:5.5pt; color:#374151; margin-top:0.5mm; }
         .aturan {
-            font-size:6.5pt; font-weight:600; color:#1e3a8a; margin-top:0.8mm; line-height:1.2;
+            font-size:8pt; font-weight:600; color:#1e3a8a; margin-top:0.8mm; line-height:1.2;
             display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
         }
         .aturan.kosong { font-style:italic; color:#9ca3af; font-weight:400; }
